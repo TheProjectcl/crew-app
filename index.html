@@ -12091,25 +12091,66 @@ VIEWS["base-datos"]=async()=>{
     if(sel){const a=t.selectionStart,b=t.selectionEnd;t.value=t.value.slice(0,a)+"<b>"+sel+"</b>"+t.value.slice(b);t.focus();t.selectionStart=t.selectionEnd=b+7;}
     else{const texto=prompt("¿Qué texto quieres en negrita?");if(!texto)return;_bdInsertarEnCuerpo(`<b>${texto}</b>`);}
   };
-  window._bdEnviarCampana=async()=>{
+  // Correo tal cual le llega a cada persona
+  window._bdHtmlCorreo=(p,cuerpo)=>`<div style="font-family:system-ui;max-width:520px;margin:0 auto;background:#f4f4f6;padding:24px"><div style="background:#fff;border-radius:14px;padding:32px"><div style="text-align:center">${GL_EMAIL_LOGO}</div><div style="margin-top:20px;font-size:14px;color:#333;line-height:1.6">${cuerpo.replace(/\{nombre\}/gi,p.nombre||"").replace(/\n/g,"<br>")}</div>${GL_POWERED}</div></div>`;
+  // Paso 1: vista previa antes de enviar (se puede revisar persona por persona y mandarse una prueba)
+  window._bdEnviarCampana=()=>{
     const asunto=($("bd-camp-asunto")||{}).value?.trim();
     const cuerpo=($("bd-camp-cuerpo")||{}).value?.trim();
     const contactos=(window._bdFiltrados||[]).filter(p=>p.email);
     if(!asunto||!cuerpo){toast("Completa asunto y mensaje","warn");return;}
     if(!contactos.length){toast("No hay contactos con correo en los filtros actuales","warn");return;}
-    if(!confirm(`¿Enviar correo a ${contactos.length} contacto${contactos.length!==1?"s":""}?`))return;
+    window._bdPrev={asunto,cuerpo,contactos,i:0};
+    openModal("Vista previa del correo",`
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="btn" style="font-size:12px;padding:4px 10px" onclick="window._bdPrevMover(-1)">‹ Anterior</button>
+        <div id="bd-prev-quien" style="flex:1;min-width:180px;font-size:13px;text-align:center"></div>
+        <button class="btn" style="font-size:12px;padding:4px 10px" onclick="window._bdPrevMover(1)">Siguiente ›</button>
+      </div>
+      <div style="font-size:12px;color:var(--ink-4);margin-bottom:4px">Asunto</div>
+      <div id="bd-prev-asunto" style="font-weight:700;font-size:14px;margin-bottom:10px"></div>
+      <iframe id="bd-prev-frame" style="width:100%;height:440px;border:1px solid var(--line);border-radius:10px;background:#f4f4f6" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+      <div style="font-size:11px;color:var(--ink-4);margin-top:6px">Así le llega a cada persona: {nombre} se reemplaza por su nombre. Revisa que los links funcionen haciendo click en ellos.</div>
+      <div class="modal-footer" style="flex-wrap:wrap">
+        <button class="btn" onclick="closeModal()">Volver a editar</button>
+        ${CU?.email?`<button class="btn" id="bd-prev-test" onclick="window._bdEnviarPrueba()">Enviarme una prueba</button>`:""}
+        <button class="btn btn-primary" onclick="window._bdEnviarCampanaOk()">📨 Enviar a ${contactos.length} contacto${contactos.length!==1?"s":""}</button>
+      </div>`);
+    window._bdPrevMover(0);
+  };
+  window._bdPrevMover=d=>{
+    const P=window._bdPrev;if(!P)return;
+    P.i=(P.i+d+P.contactos.length)%P.contactos.length;
+    const p=P.contactos[P.i];
+    const q=$("bd-prev-quien");if(q)q.innerHTML=`<b>${escH(p.nombre||"")} ${escH(p.apellido||"")}</b> · ${escH(p.email)}<div style="font-size:11px;color:var(--ink-4)">${P.i+1} de ${P.contactos.length}</div>`;
+    const a=$("bd-prev-asunto");if(a)a.textContent=P.asunto.replace(/\{nombre\}/gi,p.nombre||"");
+    const f=$("bd-prev-frame");if(f)f.srcdoc=`<!doctype html><html><head><meta charset="utf-8"><base target="_blank"></head><body style="margin:0">${window._bdHtmlCorreo(p,P.cuerpo)}</body></html>`;
+  };
+  window._bdEnviarPrueba=async()=>{
+    const P=window._bdPrev;if(!P||!CU?.email)return;
+    const p=P.contactos[P.i];const b=$("bd-prev-test");if(b){b.disabled=true;b.textContent="Enviando…";}
+    const ok=await sendEmail(CU.email,"[PRUEBA] "+P.asunto.replace(/\{nombre\}/gi,p.nombre||""),window._bdHtmlCorreo(p,P.cuerpo));
+    if(b){b.disabled=false;b.textContent="Enviarme una prueba";}
+    toast(ok?`Prueba enviada a ${CU.email}`:"No se pudo enviar la prueba",ok?"ok":"error");
+  };
+  // Paso 2: envío real
+  window._bdEnviarCampanaOk=async()=>{
+    const P=window._bdPrev;if(!P)return;
+    const {asunto,cuerpo,contactos}=P;
+    closeModal();
     const btn=$("bd-camp-send-btn");
     if(btn){btn.disabled=true;btn.textContent="Enviando...";}
     let ok=0,fail=0;
     for(const p of contactos){
-      const html=`<div style="font-family:system-ui;max-width:520px;margin:0 auto;background:#f4f4f6;padding:24px"><div style="background:#fff;border-radius:14px;padding:32px"><div style="text-align:center">${GL_EMAIL_LOGO}</div><div style="margin-top:20px;font-size:14px;color:#333;line-height:1.6">${cuerpo.replace(/\{nombre\}/gi,p.nombre||"").replace(/\n/g,"<br>")}</div>${GL_POWERED}</div></div>`;
-      const sent=await sendEmail(p.email,asunto.replace(/\{nombre\}/gi,p.nombre||""),html);
+      const sent=await sendEmail(p.email,asunto.replace(/\{nombre\}/gi,p.nombre||""),window._bdHtmlCorreo(p,cuerpo));
       if(sent)ok++;else fail++;
+      if(btn)btn.textContent=`Enviando ${ok+fail} de ${contactos.length}…`;
     }
     if(btn){btn.disabled=false;btn.textContent=`📨 Enviar a ${contactos.length} contacto${contactos.length!==1?"s":""}`;}
     toast(`✅ ${ok} enviados${fail?`, ⚠️ ${fail} fallaron`:""}`,ok?"ok":"warn");
     await log("bd_campana","base_datos",null,`Campaña enviada: "${asunto}" → ${ok} ok, ${fail} fallaron`);
   };
+
   render();
 };
 
