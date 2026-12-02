@@ -7225,6 +7225,7 @@ async function saveNuevoEvento(){
 function openEditarEvento(evId){
   const ev=D.eventos.find(e=>e.id===evId);if(!ev)return;
   const d=ev.datos_pago||{};
+  window._pubFlyer=null;window._pubBanner=null;window._eeQuitarBanner=false;
   openModal(`✏️ Editar — ${ev.name}`,`
     <label class="form-label" style="margin-top:0">Nombre del evento</label>
     <input class="form-input" id="ee-n" value="${(ev.name||"").replace(/"/g,'&quot;')}">
@@ -7238,6 +7239,27 @@ function openEditarEvento(evId){
     </div>
     <label class="form-label">Lugar (venue)</label>
     <input class="form-input" id="ee-v" value="${(ev.venue||"").replace(/"/g,'&quot;')}" placeholder="Club Fauna">
+
+    <div style="border-top:1px solid #f0f0f0;margin-top:14px;padding-top:12px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px">Imagen del evento</div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap">
+        <div style="display:flex;gap:10px;align-items:center">
+          <div id="pub-fl-prev" style="width:72px;height:72px;border-radius:10px;background:#f2f2ef center/cover no-repeat;${ev.flyer_url?`background-image:url('${escH(ev.flyer_url)}')`:""}"></div>
+          <div><input type="file" id="ee-fl" accept="image/png,image/jpeg" style="display:none" onchange="pubElegirFlyer(this)">
+            <button class="btn" type="button" style="font-size:12px" onclick="document.getElementById('ee-fl').click()">${ev.flyer_url?"Cambiar flyer":"Subir flyer"}</button>
+            <div style="font-size:11px;color:#999;margin-top:3px">Cuadrado 800 x 800 · JPG o PNG · máx. 4 MB</div></div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <div id="pub-bn-prev" style="width:140px;height:50px;border-radius:8px;background:#f2f2ef center/cover no-repeat;${ev.banner_url?`background-image:url('${escH(ev.banner_url)}')`:""}"></div>
+          <div><input type="file" id="ee-bn" accept="image/png,image/jpeg" style="display:none" onchange="window._eeQuitarBanner=false;pubElegirBanner(this)">
+            <button class="btn" type="button" style="font-size:12px" onclick="document.getElementById('ee-bn').click()">${ev.banner_url?"Cambiar banner":"Subir banner"}</button>
+            ${ev.banner_url?`<button class="btn" type="button" style="font-size:12px;color:#b91c1c" onclick="window._eeQuitarBanner=true;window._pubBanner=null;$('pub-bn-prev').style.backgroundImage='none'">Quitar</button>`:""}
+            <div style="font-size:11px;color:#999;margin-top:3px">Opcional · 800 x 286 · JPG o PNG · máx. 4 MB</div></div>
+        </div>
+      </div>
+      <div id="pub-err" style="color:#b91c1c;font-size:12px;margin-top:6px"></div>
+      <div style="font-size:11px;color:#888;margin-top:4px">Si no es del tamaño exacto se recorta al centro. El cambio se ve al tiro en la cartelera de guestly.cl.</div>
+    </div>
 
     <div style="border-top:1px solid #f0f0f0;margin-top:14px;padding-top:12px">
       <div style="font-size:13px;font-weight:600;margin-bottom:4px">💳 Datos para transferir</div>
@@ -7268,7 +7290,15 @@ async function saveEditarEvento(evId){
   ev.venue=($("ee-v")?.value||"").trim();
   ev.max_capacity=parseInt($("ee-cap")?.value)||ev.max_capacity;
   ev.status=$("ee-status")?.value||ev.status;
-  try{await sbPatch("eventos",`id=eq.${evId}`,{name:ev.name,date:ev.date,start_time:ev.start_time,end_time:ev.end_time,venue:ev.venue,max_capacity:ev.max_capacity,status:ev.status});await log("edit_event","evento",evId,`Evento editado: ${name} (${ev.status})`);}catch(e){toast("Error: "+e.message,"error");}
+  // Imagen del evento (flyer / banner)
+  const img={};
+  try{
+    if(window._pubFlyer)img.flyer_url=await pubSubirImagen(window._pubFlyer,"flyers",evId);
+    if(window._pubBanner)img.banner_url=await pubSubirImagen(window._pubBanner,"banners",evId);
+    else if(window._eeQuitarBanner)img.banner_url=null;
+  }catch(e){toast(e.message,"error");return;}
+  Object.assign(ev,img);window._pubFlyer=null;window._pubBanner=null;window._eeQuitarBanner=false;
+  try{await sbPatch("eventos",`id=eq.${evId}`,{name:ev.name,date:ev.date,start_time:ev.start_time,end_time:ev.end_time,venue:ev.venue,max_capacity:ev.max_capacity,status:ev.status,...img});await log("edit_event","evento",evId,`Evento editado: ${name} (${ev.status})`);}catch(e){toast("Error: "+e.message,"error");}
   closeModal();toast("✓ Evento actualizado","success");VIEWS.eventos();
 }
 async function moverAPasados(evId){
