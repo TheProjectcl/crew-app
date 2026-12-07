@@ -11920,6 +11920,31 @@ VIEWS["base-datos"]=async()=>{
   // Contactos importados (van al final: si la persona ya existía, solo completan datos que faltaban)
   importados.forEach(x=>agregar({...x,origen:"importado",evento_id:null,ingreso:false,fecha:x.created_at||""}));
   personas.forEach(p=>{if(p.nombre&&!p.apellido){const s=splitNombre(p.nombre);p.nombre=s.nombre;p.apellido=s.apellido;}});
+  // ── Personas sin nombre: se deduce desde el correo (ej. kimberly.grimberg59@ → Kimberly Grimberg) ──
+  // Solo si la parte del correo es un nombre que ya aparece en tu base (y el apellido, uno que también aparece). No se guarda: solo se muestra y se usa en campañas.
+  (()=>{
+    const sinNom=personas.filter(p=>!p.nombre&&p.email);if(!sinNom.length)return;
+    const nz=t=>String(t||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-zñ]/g,"");
+    const nombres=new Map(),apellidos=new Map();
+    const sumar=(m,orig)=>{const k=nz(orig);if(k.length<3)return;const e=m.get(k)||{n:0,f:new Map()};e.n++;e.f.set(orig,(e.f.get(orig)||0)+1);m.set(k,e);};
+    personas.forEach(p=>{if(p.nombre)sumar(nombres,p.nombre.trim().split(/\s+/)[0]);if(p.apellido)sumar(apellidos,p.apellido.trim().split(/\s+/)[0]);});
+    [..._GEN_F,..._GEN_M].forEach(n=>{if(!nombres.has(n))nombres.set(n,{n:3,f:new Map([[n,1]])});});
+    const forma=(m,k)=>{const e=m.get(k);let best=k,c=-1;e.f.forEach((v,o)=>{if(v>c){c=v;best=o;}});return best.charAt(0).toUpperCase()+best.slice(1).toLowerCase();};
+    const esNom=k=>(nombres.get(k)?.n||0)>=3,esApe=k=>(apellidos.get(k)?.n||0)>=2&&!esNom(k);
+    const limpiar=k=>{if(esNom(k)||esApe(k))return k;for(const c of [k.replace(/(.)\1+$/,"$1"),k.replace(/(.)\1+/g,"$1")])if(esNom(c)||esApe(c))return c;return k;};   // fernandaa → fernanda, caatalina → catalina, diazz → diaz
+    const NO_APE=new Set("trabajo trabajos oficial official contacto info ventas chile store tienda fotos foto music musica prod producciones mail correo real personal oficina empresa web shop arte design".split(" "));
+    sinNom.forEach(p=>{
+      const partes=p.email.split("@")[0].toLowerCase().split(/[._\-]+/).map(x=>limpiar(x.replace(/\d+/g,""))).filter(x=>x.length>=3);
+      let nom="",ape="";
+      for(const [i,x] of partes.entries()){
+        if(!nom&&esNom(x)){nom=x;const sig=partes[i+1];if(sig&&!esNom(sig)&&!NO_APE.has(sig)&&/^[a-zñ]+$/.test(sig))ape=sig;continue;}   // nombre.apellido: lo que viene justo después del nombre es el apellido
+        if(!nom){const pre=[...x].map((_,i)=>x.slice(0,i+1)).filter(q=>q.length>=4&&esNom(q)&&esApe(x.slice(q.length))).pop();if(pre){nom=pre;ape=ape||x.slice(pre.length);continue;}}
+        if(!ape&&esApe(x))ape=x;
+      }
+      if(!nom)return;
+      p.nombre=forma(nombres,nom);if(ape&&!p.apellido)p.apellido=apellidos.has(ape)?forma(apellidos,ape):ape.charAt(0).toUpperCase()+ape.slice(1);p.nombreDeCorreo=true;
+    });
+  })();
   window._bdPersonas=personas;
   // ── Importar base (Excel / CSV): calce con lo que ya existe, sin duplicados ──
   const _impNorm={
