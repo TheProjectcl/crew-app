@@ -11866,6 +11866,8 @@ VIEWS["base-datos"]=async()=>{
   }catch(e){toast("Error cargando la base de datos: "+e.message,"error");}
   // Lista de Amigos (si la tabla aún no existe, se omite sin romper nada)
   let amigos=[];try{if(evIn)amigos=await sbGet("amigos_inscritos",`evento_id=${evIn}`);}catch(e){}
+  // Contactos importados desde Excel/CSV
+  let importados=[],_bdImpTabla=true;try{importados=await sbGet("bd_importados",prodId?`productora_id=eq.${prodId}`:"");}catch(e){_bdImpTabla=false;}
   // ── 2) Unificar personas: misma persona = mismo RUT, o mismo correo, o mismo Instagram, o mismo WhatsApp ──
   const personas=[];const idx={rut:{},email:{},ig:{},wa:{}};
   const kRut=r=>{const n=normRut(r);return n.length>=7?n:"";};
@@ -11912,9 +11914,100 @@ VIEWS["base-datos"]=async()=>{
   // Embajadoras (postulaciones) y usuarias embajadoras
   embs.forEach(x=>agregar({...x,origen:"embajadora",evento_id:null,ingreso:false,fecha:x.created_at||""}));
   compradores.filter(u=>u.role==="embajador").forEach(u=>agregar({...splitNombre(u.name),email:u.email,whatsapp:u.whatsapp,instagram:u.instagram,origen:"embajadora",evento_id:null,ingreso:false,fecha:""}));
+  // Contactos importados (van al final: si la persona ya existía, solo completan datos que faltaban)
+  importados.forEach(x=>agregar({...x,origen:"importado",evento_id:null,ingreso:false,fecha:x.created_at||""}));
   personas.forEach(p=>{if(p.nombre&&!p.apellido){const s=splitNombre(p.nombre);p.nombre=s.nombre;p.apellido=s.apellido;}});
   window._bdPersonas=personas;
-  const ORIG={cf:["🌸","Close Friends","#EC4899"],cumple:["🎂","Cumpleañero/a","#854d0e"],inv_cumple:["🎂","Invitado cumple","#b45309"],lista:["👥","Lista / staff","#534AB7"],mesa:["🍾","Mesa VIP","#0e7490"],mesa_comprador:["🍾","Comprador mesa","#0e7490"],embajadora:["📣","Embajadora","#7c3aed"],amigos:["🤝","Lista de Amigos","#0f766e"]};
+  // ── Importar base (Excel / CSV): calce con lo que ya existe, sin duplicados ──
+  const _impNorm={
+    rut:v=>{v=String(v||"").trim();return v&&rutValido(v)?fmtRut(v):"";},
+    email:v=>{v=String(v||"").trim().toLowerCase();return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)?v:"";},
+    wa:v=>{let d=String(v||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===8)d="569"+d;else if(d.length===9&&d[0]==="9")d="56"+d;return d.length>=11?"+"+d:"";},
+    ig:v=>igHandle(String(v||"")).toLowerCase().replace(/[^a-z0-9._]/g,""),
+    fecha:v=>{v=String(v||"").trim();let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;m=v.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);if(m){let y=m[3];if(y.length===2)y=(+y>30?"19":"20")+y;return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;}return "";},
+    gen:(v,nom)=>{v=String(v||"").trim().toLowerCase();if(/^(m|f)$/.test(v))return v==="m"?"m":"f";if(/^(h|hombre|masculino|male|varon|varón)/.test(v))return "m";if(/^(mujer|femenino|female)/.test(v))return "f";return typeof generoPorNombre==="function"?generoPorNombre(nom):"";}
+  };
+  const _impCol=(head,re)=>head.findIndex(h=>re.test(h));
+  window._bdImportar=()=>{
+    if(!prodId)return toast("Elige primero la productora","warn");
+    if(!_bdImpTabla)return toast("Falta correr supabase/sql-bd-importados.sql en Supabase para poder importar","warn");
+    window._bdImp=null;
+    openModal("Importar base de datos",`
+      <div style="font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:10px">Sube un Excel o CSV con tus contactos. Guestly los cruza con las personas que ya tienes (por <b>RUT, correo, WhatsApp o Instagram</b>), descarta los repetidos y suma solo lo nuevo. Si alguien ya existía, solo se le completan los datos que le faltaban.</div>
+      <div style="font-size:12px;color:var(--ink-4);margin-bottom:10px">Columnas que reconoce (en cualquier orden): Nombre, Apellido (o "Nombre completo"), RUT, Correo, WhatsApp / Teléfono, Instagram, Fecha de nacimiento, Género. Cada fila necesita al menos RUT, correo, WhatsApp o Instagram.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <input type="file" id="bd-imp-file" accept=".csv,.xlsx,.xls,.xlsm,text/csv" class="form-input" style="flex:1;min-width:220px;margin:0">
+        <button class="btn" type="button" style="font-size:12px" onclick="descargarTabla('plantilla_base_datos',[['Nombre','Apellido','RUT','Correo','WhatsApp','Instagram','Fecha de nacimiento','Género'],['Javiera','Soto','12.345.678-5','javiera@gmail.com','+56912345678','@javi.soto','14-03-1998','Mujer']],'Contactos',{titulo:'plantilla de base de datos'})">Descargar plantilla</button>
+      </div>
+      <div id="bd-imp-res" style="margin-top:12px"></div>
+      <div class="modal-footer"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" id="bd-imp-ok" disabled onclick="window._bdImportarOk()">Importar</button></div>`);
+    $("bd-imp-file").onchange=e=>window._bdImportarLeer(e.target.files?.[0]);
+  };
+  window._bdImportarLeer=async(file)=>{
+    const res=$("bd-imp-res"),btn=$("bd-imp-ok");btn.disabled=true;
+    if(!file)return;res.innerHTML=`<div style="color:var(--ink-4);font-size:13px">Leyendo ${escH(file.name)}…</div>`;
+    let texto="";try{texto=await archivoATexto(file);}catch(e){res.innerHTML=`<div class="alert alert-warn">${escH(e.message)}</div>`;return;}
+    const lineas=texto.replace(/^\ufeff/,"").split(/\r?\n/).filter(l=>l.trim());
+    if(lineas.length<2){res.innerHTML=`<div class="alert alert-warn">El archivo no tiene filas.</div>`;return;}
+    const sep=(lineas[0].match(/;/g)||[]).length>=(lineas[0].match(/,/g)||[]).length?";":",";
+    const head=parseCSVRow(lineas[0],sep).map(h=>h.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim());
+    const c={nomC:_impCol(head,/nombre\s*(completo|y\s*apellido)|^nombre\s*apellido/),nom:_impCol(head,/^(nombre|nombres|name|first)/),ape:_impCol(head,/^(apellido|apellidos|last)/),
+      rut:_impCol(head,/rut|run|documento|cedula/),mail:_impCol(head,/correo|e-?mail|mail/),wa:_impCol(head,/whats|telefono|celular|fono|movil|phone/),
+      ig:_impCol(head,/instagram|^ig$|^@/),fn:_impCol(head,/nacimiento|cumple|birth|fecha/),gen:_impCol(head,/genero|sexo|gender/)};
+    if(c.nomC>=0&&c.nom===c.nomC)c.nom=-1;
+    if([c.rut,c.mail,c.wa,c.ig].every(i=>i<0)){res.innerHTML=`<div class="alert alert-warn">No encontré columnas de RUT, correo, WhatsApp ni Instagram. Revisa que la primera fila tenga los títulos (puedes usar la plantilla).</div>`;return;}
+    const ya={rut:new Set(),email:new Set(),wa:new Set(),ig:new Set()};
+    const kW=w=>{const d=String(w||"").replace(/\D/g,"");return d.length>=8?d.slice(-8):"";};
+    personas.forEach(p=>{const r=kRut(p.rut);if(r)ya.rut.add(r);if(p.email)ya.email.add(p.email.trim().toLowerCase());const w=kW(p.whatsapp);if(w)ya.wa.add(w);const i=kIg(p.instagram);if(i)ya.ig.add(i);});
+    const vistos={rut:new Map(),email:new Map(),wa:new Map(),ig:new Map()},grupos=[];
+    const out={nuevos:[],completan:[],yaEstaban:0,repetidosArchivo:0,invalidas:0,filas:0};
+    const get=(row,i)=>i>=0?(row[i]||"").trim():"";
+    lineas.slice(1).forEach(l=>{
+      const row=parseCSVRow(l,sep);if(row.every(x=>!x.trim()))return;out.filas++;
+      let nombre=get(row,c.nom),apellido=get(row,c.ape);
+      if(!nombre&&c.nomC>=0){const s=splitNombre(get(row,c.nomC));nombre=s.nombre;apellido=apellido||s.apellido;}
+      const r={nombre,apellido,rut:_impNorm.rut(get(row,c.rut)),email:_impNorm.email(get(row,c.mail)),whatsapp:_impNorm.wa(get(row,c.wa)),instagram:_impNorm.ig(get(row,c.ig)),fecha_nacimiento:_impNorm.fecha(get(row,c.fn))};
+      r.genero=_impNorm.gen(get(row,c.gen),nombre);
+      const k={rut:kRut(r.rut),email:r.email,wa:kW(r.whatsapp),ig:r.instagram};
+      if(!k.rut&&!k.email&&!k.wa&&!k.ig){out.invalidas++;return;}
+      // Repetida dentro del mismo archivo: se une con la primera aparición (completa los datos que le falten)
+      const prev=(k.rut&&vistos.rut.get(k.rut))||(k.email&&vistos.email.get(k.email))||(k.wa&&vistos.wa.get(k.wa))||(k.ig&&vistos.ig.get(k.ig));
+      if(prev){out.repetidosArchivo++;Object.keys(r).forEach(f=>{if(!prev.r[f]&&r[f])prev.r[f]=r[f];});["rut","email","wa","ig"].forEach(t=>{if(k[t]&&!prev.k[t])prev.k[t]=k[t];if(k[t])vistos[t].set(k[t],prev);});return;}
+      const g={r,k};grupos.push(g);["rut","email","wa","ig"].forEach(t=>{if(k[t])vistos[t].set(k[t],g);});
+    });
+    grupos.forEach(({r,k})=>{
+      const existe=(k.rut&&ya.rut.has(k.rut))||(k.email&&ya.email.has(k.email))||(k.wa&&ya.wa.has(k.wa))||(k.ig&&ya.ig.has(k.ig));
+      if(!existe){out.nuevos.push(r);return;}
+      // Ya existe: solo se guarda si trae algún dato que esa persona no tenía
+      const p=(k.rut&&personas.find(x=>kRut(x.rut)===k.rut))||(k.email&&personas.find(x=>(x.email||"").toLowerCase()===k.email))||(k.wa&&personas.find(x=>kW(x.whatsapp)===k.wa))||(k.ig&&personas.find(x=>kIg(x.instagram)===k.ig));
+      const aporta=p&&((r.rut&&!p.rut)||(r.email&&!p.email)||(r.whatsapp&&!p.whatsapp)||(r.instagram&&!p.instagram)||(r.fecha_nacimiento&&!p.fecha_nacimiento));
+      if(aporta)out.completan.push(r);else out.yaEstaban++;
+    });
+    window._bdImp={...out,archivo:file.name};
+    const total=out.nuevos.length+out.completan.length;
+    res.innerHTML=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
+        <div class="card" style="padding:10px;margin:0"><div style="font-size:11px;color:var(--ink-4)">Filas leídas</div><div style="font-size:20px;font-weight:700">${out.filas}</div></div>
+        <div class="card" style="padding:10px;margin:0;border-left:3px solid #16a34a"><div style="font-size:11px;color:var(--ink-4)">Nuevas</div><div style="font-size:20px;font-weight:700;color:#166534">${out.nuevos.length}</div></div>
+        <div class="card" style="padding:10px;margin:0"><div style="font-size:11px;color:var(--ink-4)">Ya estaban (se completan datos)</div><div style="font-size:20px;font-weight:700">${out.completan.length}</div></div>
+        <div class="card" style="padding:10px;margin:0"><div style="font-size:11px;color:var(--ink-4)">Ya estaban (sin datos nuevos)</div><div style="font-size:20px;font-weight:700;color:var(--ink-4)">${out.yaEstaban}</div></div>
+        <div class="card" style="padding:10px;margin:0"><div style="font-size:11px;color:var(--ink-4)">Repetidas en el archivo</div><div style="font-size:20px;font-weight:700;color:var(--ink-4)">${out.repetidosArchivo}</div></div>
+        <div class="card" style="padding:10px;margin:0"><div style="font-size:11px;color:var(--ink-4)">Sin RUT, correo, WhatsApp ni IG</div><div style="font-size:20px;font-weight:700;color:#b91c1c">${out.invalidas}</div></div>
+      </div>
+      ${out.nuevos.length?`<div style="font-size:12px;color:var(--ink-4);margin:10px 0 4px">Primeras nuevas:</div><div style="max-height:160px;overflow:auto;font-size:12px;border:1px solid var(--line);border-radius:8px">${out.nuevos.slice(0,8).map(r=>`<div style="padding:6px 10px;border-bottom:1px solid var(--line-2)"><b>${escH(r.nombre)} ${escH(r.apellido)}</b> <span style="color:var(--ink-4)">${escH([r.rut,r.email,r.whatsapp,r.instagram?"@"+r.instagram:""].filter(Boolean).join(" · "))}</span></div>`).join("")}</div>`:""}`;
+    btn.disabled=!total;btn.textContent=total?`Importar ${total}`:"Nada nuevo para importar";
+  };
+  window._bdImportarOk=async()=>{
+    const I=window._bdImp;if(!I)return;
+    const filas=[...I.nuevos,...I.completan].map(r=>({id:uid(),productora_id:prodId,nombre:r.nombre||null,apellido:r.apellido||null,rut:r.rut||null,email:r.email||null,whatsapp:r.whatsapp||null,instagram:r.instagram||null,fecha_nacimiento:r.fecha_nacimiento||null,genero:r.genero||null,archivo:I.archivo,importado_por:CU?.email||null,created_at:now()}));
+    const btn=$("bd-imp-ok");btn.disabled=true;
+    try{
+      for(let i=0;i<filas.length;i+=500){btn.textContent=`Importando ${Math.min(i+500,filas.length)} de ${filas.length}…`;await sbPost("bd_importados",filas.slice(i,i+500));}
+      await log("bd_importar","base_datos",null,`Importó "${I.archivo}": ${I.nuevos.length} nuevas, ${I.completan.length} completan datos, ${I.yaEstaban} ya estaban, ${I.repetidosArchivo} repetidas, ${I.invalidas} sin contacto`);
+    }catch(e){btn.disabled=false;btn.textContent="Reintentar";return toast("No se pudo importar: "+e.message,"error");}
+    closeModal();toast(`✓ ${I.nuevos.length} contactos nuevos sumados a la Base de Datos${I.completan.length?` · ${I.completan.length} completaron datos`:""}`,"success");
+    VIEWS["base-datos"]();
+  };
+  const ORIG={cf:["🌸","Close Friends","#EC4899"],cumple:["🎂","Cumpleañero/a","#854d0e"],inv_cumple:["🎂","Invitado cumple","#b45309"],lista:["👥","Lista / staff","#534AB7"],mesa:["🍾","Mesa VIP","#0e7490"],mesa_comprador:["🍾","Comprador mesa","#0e7490"],embajadora:["📣","Embajadora","#7c3aed"],amigos:["🤝","Lista de Amigos","#0f766e"],importado:["📥","Importado","#475569"]};
   // ── 3) Filtros y tabla ──
   // WhatsApp clickeable: abre el chat directo. Números chilenos sin código de país se completan con 56.
   const bdWaNum=w=>{let d=String(w||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===8)d="569"+d;else if(d.length===9&&d[0]==="9")d="56"+d;return d.length>=10?d:"";};
@@ -11987,7 +12080,8 @@ VIEWS["base-datos"]=async()=>{
           <a href="javascript:void(0)" id="bd-cumple-limpiar" style="font-size:12px;color:var(--ink-4);display:none">Limpiar</a>
         </div>
         <span id="bd-count" style="font-size:12px;color:var(--ink-4)"></span>
-        <button class="btn" style="font-size:12px;padding:5px 12px;margin-left:auto" onclick="window._bdExportar()">⬇ Exportar (CSV / Excel)</button>
+        <button class="btn" style="font-size:12px;padding:5px 12px;margin-left:auto" onclick="window._bdImportar()">Importar base</button>
+        <button class="btn" style="font-size:12px;padding:5px 12px" onclick="window._bdExportar()">⬇ Exportar (CSV / Excel)</button>
         <button class="btn btn-primary" style="font-size:12px;padding:5px 12px" onclick="window._bdCampana()">✉ Enviar campaña</button>
       </div>
       <div id="bd-campana-panel" style="display:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px">
