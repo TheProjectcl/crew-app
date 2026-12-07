@@ -770,12 +770,46 @@ const ROLE_META = {
   door_staff: {label:"Validador Puerta",badge:"gray",   icon:""},
   vip_staff:  {label:"Validador VIP",   badge:"purple", icon:""},
   cashier:    {label:"Caja",            badge:"amber",  icon:""},
+  colaborador:{label:"Colaborador",     badge:"teal",   icon:""},
   ambassador_chief:{label:"Jefe Embajadores",badge:"green",icon:""},
   embajador:  {label:"Embajador",       badge:"green",  icon:""},
   comprador:  {label:"Comprador de mesa", badge:"blue",  icon:""},
   cumpleanero:{label:"Cumpleañero/a",   badge:"amber",  icon:""},
 };
 const rm = r=>ROLE_META[r]||{label:r,badge:"gray",icon:""};
+// ── Colaborador: trabaja solo en los eventos que le asigna el dueño (Cumpleaños, Listas y Lista de Amigos) ──
+const esColab=()=>CU?.role==="colaborador";
+const colabVeEvento=e=>{const ids=CU?.evento_ids||[];return ids.includes("*")||ids.includes(e?.id||e);};
+const COLAB_VISTAS=new Set(["eventos","puerta","listas","bday-cumpleaneros","bday-beneficios","amigos"]);
+// ── Descargas: solo el dueño de la productora (las plantillas vacías se pueden bajar siempre) ──
+const puedeDescargar=()=>["owner","superadmin"].includes(CU?.role);
+function bloquearDescarga(){toast("Solo el dueño de la productora puede descargar información","warn");}
+function aplicarPermisosDescarga(){
+  let st=document.getElementById("gl-sin-descargas");
+  if(puedeDescargar()){st?.remove();return;}
+  if(!st){st=document.createElement("style");st.id="gl-sin-descargas";document.head.appendChild(st);}
+  st.textContent=["_bdExportar","amigosExportar","cfExportarCSV","resEvDescargar","exportCanjes","exportarBloqueo","concExportar"].map(f=>`[onclick*="${f}"]`).join(",")+"{display:none!important}";
+}
+// Selector de eventos del colaborador (crear / editar usuario)
+function colabEventosHtml(pref,sel){
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  const evs=D.eventos.filter(e=>(!prodId||e.productora_id===prodId)).sort((a,b)=>(eventoTermino(a)-eventoTermino(b))||(a.date||"").localeCompare(b.date||""));
+  const todos=(sel||[]).includes("*");
+  return `<div id="${pref}-colab" style="margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:10px 12px">
+    <div style="font-size:13px;font-weight:600;margin-bottom:6px">Eventos en los que puede trabajar</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px"><input type="radio" name="${pref}-alc" value="todos" ${todos?"checked":""} onchange="document.getElementById('${pref}-evs').style.display='none'"> Todos los eventos de la productora</label>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="radio" name="${pref}-alc" value="algunos" ${todos?"":"checked"} onchange="document.getElementById('${pref}-evs').style.display=''"> Solo los eventos que marque</label>
+    <div id="${pref}-evs" style="margin:8px 0 0 22px;max-height:200px;overflow:auto;${todos?"display:none":""}">
+      ${evs.length?evs.map(e=>`<label style="display:flex;gap:8px;align-items:center;font-size:13px;padding:3px 0"><input type="checkbox" class="${pref}-ev" value="${e.id}" ${(sel||[]).includes(e.id)?"checked":""}> ${escH(e.name)} <span style="color:var(--ink-4);font-size:11px">${e.date?new Date(e.date+"T12:00:00").toLocaleDateString("es-CL",{day:"numeric",month:"short"}):""}${eventoTermino(e)?" · terminado":""}</span></label>`).join(""):`<div style="font-size:12px;color:var(--ink-4)">Aún no hay eventos.</div>`}
+    </div>
+    <div style="font-size:11px;color:var(--ink-4);margin-top:8px">El colaborador solo ve esos eventos y dentro de ellos trabaja en Cumpleaños, Listas (con acreditación) y Lista de Amigos. No ve ventas, Close Friends, Base de Datos ni nada general de la productora, y no puede descargar información.</div>
+  </div>`;
+}
+function colabLeerEventos(pref){
+  const alc=document.querySelector(`input[name="${pref}-alc"]:checked`)?.value;
+  if(alc==="todos")return ["*"];
+  return [...document.querySelectorAll(`.${pref}-ev:checked`)].map(x=>x.value);
+}
 // rm con contexto de usuario: owners muestran nombre de su productora
 const rmU = u=>{
   if(!u) return {label:"?",badge:"gray",icon:"👤"};
@@ -873,6 +907,7 @@ async function loadAll(prodId=null){
       sbGet("lista_bloqueo","order=nombre"),
     ]);
     D={productoras,users,equipos,eventos,acc_lists,acc_entries,vip_tables,capacity_log,tareas,cumplimientos,recompensas,audit_log,mesa_tipos:mesa_tipos||[],lista_bloqueo:lista_bloqueo||[]};
+    if(CU?.role==="colaborador")D.eventos=D.eventos.filter(colabVeEvento);
     if(!currentEvId&&D.eventos.length){
       const active=D.eventos.filter(e=>esEventoOperativo(e)).sort((a,b)=>(a.date||"").localeCompare(b.date||""))[0]||D.eventos.find(e=>e.status==="active");
       currentEvId=(active||D.eventos[0]).id;
@@ -1494,7 +1529,7 @@ async function intentarLogin(email,pass,esRestauracion){
 // Varias cuentas con el mismo correo y clave: pantalla de INICIO con lo que tiene la persona (su mesa, su perfil de embajadora, etc.)
 async function elegirCuentaLogin(cuentas,email,pass){
   window._cuentasLogin=cuentas;window._passLogin=pass;
-  const ROL={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Staff de puerta",vip_staff:"Staff VIP",cashier:"Caja",ambassador_chief:"Jefe de embajadores",embajador:"Embajadora",comprador:"Comprador/a de mesa",cumpleanero:"Cumpleañero/a"};
+  const ROL={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Staff de puerta",vip_staff:"Staff VIP",cashier:"Caja",colaborador:"Colaborador",ambassador_chief:"Jefe de embajadores",embajador:"Embajadora",comprador:"Comprador/a de mesa",cumpleanero:"Cumpleañero/a"};
   const ICO={embajador:"🌸",comprador:"🍾",cumpleanero:"🎂",owner:"🏢",coordinator:"🏢",superadmin:"👑",ambassador_chief:"📣"};
   let mesas=[],prods=[],evs=[];
   try{
@@ -1570,7 +1605,7 @@ async function finalizarLogin(usuario,email,pass,esRestauracion){
     const role=CU.role;
     if(window._crearPassTrasLogin){window._crearPassTrasLogin=false;setTimeout(()=>mostrarCambioPassObligatorio("recuperar"),600);}
     else if(CU.must_change_pass&&!window._loginPorCodigo)setTimeout(()=>mostrarCambioPassObligatorio(),600);
-    if(["superadmin","owner","coordinator"].includes(role)) initAdminApp();
+    if(["superadmin","owner","coordinator","colaborador"].includes(role)) initAdminApp();
     else if(["door_chief","door_staff","vip_staff","cashier"].includes(role)) initMobApp();
     else if(role==="ambassador_chief") initJefeApp();
     else if(role==="embajador") initEmbApp();
@@ -1592,7 +1627,7 @@ async function finalizarLogin(usuario,email,pass,esRestauracion){
 // Mi cuenta: ver datos y cambiar la propia contraseña (cualquier rol)
 function abrirMiCuenta(){
   if(!CU)return;
-  const ROL={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Puerta",vip_staff:"VIP",cashier:"Caja",ambassador_chief:"Jefe de embajadores",embajador:"Embajador/a",comprador:"Comprador",cumpleanero:"Cumpleañero/a"};
+  const ROL={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Puerta",vip_staff:"VIP",cashier:"Caja",colaborador:"Colaborador",ambassador_chief:"Jefe de embajadores",embajador:"Embajador/a",comprador:"Comprador",cumpleanero:"Cumpleañero/a"};
   const btnPerfil=window._multiPerfil?`<button class="btn" style="width:100%;margin-bottom:12px" onclick="cambiarPerfil()">← Volver al inicio</button>`:"";
   openModal("⚙️ Mi cuenta",`${btnPerfil}
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
@@ -1858,6 +1893,7 @@ function initAdminApp(){
     $("sb-prod-color").style.background=CP?.color||"#2BE07B";
   }
   EV_DENTRO=null;
+  aplicarPermisosDescarga();
   buildSidebar();
   if(CU.role==="superadmin")goView("crew-global");
   else{
@@ -1893,7 +1929,24 @@ function buildSidebar(){
   }
 
   const adm=["superadmin","owner","coordinator"].includes(role);
-  if(EV_DENTRO){
+  if(role==="colaborador"){
+    // ── Colaborador: solo sus eventos; dentro, Listas, Cumpleaños y Lista de Amigos ──
+    if(EV_DENTRO){
+      allSections.push({label:"Listas",items:[
+        {v:"listas",icon:"list",label:"Listas"},
+        {v:"puerta",icon:"id-card",label:"Acreditación"},
+      ]});
+      allSections.push({label:"Cumpleaños",items:[
+        {v:"bday-cumpleaneros",icon:"users",label:"Cumpleañeros"},
+        {v:"bday-beneficios",icon:"gift",label:"Beneficios"},
+      ]});
+      allSections.push({label:"Lista de Amigos",items:[
+        {v:"amigos",icon:"users",label:"Inscritos y beneficio"},
+      ]});
+    } else {
+      allSections.push({label:"Eventos",items:[{v:"eventos",icon:"calendar",label:"Mis eventos"}]});
+    }
+  } else if(EV_DENTRO){
     // ── Dentro de un evento: solo lo de ese evento ──
     allSections.push({label:"Operación",items:[
       {v:"dashboard",icon:"dashboard",label:"Dashboard"},
@@ -1977,6 +2030,11 @@ function eventoTermino(ev){
 }
 function entrarEvento(evId,vista){
   const ev=D.eventos.find(e=>e.id===evId);if(!ev)return;
+  if(esColab()){
+    if(!colabVeEvento(ev)){toast("No tienes acceso a ese evento","error");return;}
+    if(eventoTermino(ev)){toast("Ese evento ya terminó","info");return;}
+    vista=COLAB_VISTAS.has(vista)?vista:"listas";
+  }
   if(eventoTermino(ev)){abrirResumenEvento(evId);return;} // los pasados abren su cierre (solo lectura)
   EV_DENTRO=evId;currentEvId=evId;
   try{sessionStorage.setItem("gl-ev-dentro",evId);}catch(e){}
@@ -5817,6 +5875,7 @@ async function descargarXLSX(nombre,rows,hoja){
 }
 // Muestra un selector flotante (funciona también encima de un modal) y descarga en el formato elegido
 function descargarTabla(nombre,rows,hoja,opts={}){
+  if(!puedeDescargar()&&!/plantilla/i.test((opts.titulo||"")+" "+nombre)){bloquearDescarga();return;}
   if(!rows||(rows.length<2&&!opts.permitirVacio)){toast("No hay datos para exportar","warn");return;}
   document.getElementById("dl-chooser")?.remove();
   const d=document.createElement("div");d.id="dl-chooser";
@@ -6054,7 +6113,7 @@ function openEditEntry(eid,lid){
   const puls=ev?.pulseras||[];
   // Permisos: door_staff/door_chief = edición limitada; coordinator/owner/superadmin = todo
   const esStaffPuerta=["door_staff","door_chief"].includes(CU.role);
-  const esAdmin=["coordinator","owner","superadmin"].includes(CU.role);
+  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role);
   if(!esStaffPuerta&&!esAdmin){toast("No tienes permisos para editar","error");return;}
 
   openModal(`Editar — ${e.name}`,`
@@ -6082,7 +6141,7 @@ function openEditEntry(eid,lid){
 async function saveEditEntry(eid,lid){
   const e=D.acc_entries.find(x=>x.id===eid);if(!e)return;
   const esStaffPuerta=["door_staff","door_chief"].includes(CU.role);
-  const esAdmin=["coordinator","owner","superadmin"].includes(CU.role);
+  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role);
   if(!esStaffPuerta&&!esAdmin){toast("No tienes permisos","error");return;}
 
   const name=($("ee-name")?.value||"").trim();
@@ -6929,6 +6988,7 @@ function resEvDescargar(tipo){
   }
 }
 VIEWS.eventos=()=>{
+  if(esColab())D.eventos=D.eventos.filter(colabVeEvento);
   const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
   const evsAll=D.eventos.filter(e=>prodId===null||e.productora_id===prodId);
   const pasados=evsAll.filter(esEventoPasado);
@@ -6957,7 +7017,7 @@ VIEWS.eventos=()=>{
             <div style="font-size:16px;font-weight:600">${ev.name} ${ev.archivado?badge("🗄 Archivado","gray"):""}</div>
             <div style="font-size:12px;color:#888;margin-top:3px">${ev.date} · ${ev.start_time||"23:00"}–${ev.end_time||"06:00"}${ev.venue?" · "+ev.venue:""}${ev.max_capacity?" · "+ev.max_capacity+" máx":""}</div>
             <div style="font-size:12px;color:#888;margin-top:2px">${checked}/${entries.length} acreditados · ${D.vip_tables.filter(t=>t.event_id===ev.id).length} mesas</div>
-            ${pasado&&ev.cierre?(()=>{const c=ev.cierre;const warn=(c.mesas_comprobante_sin_revisar||0)+(c.cf_comprobante_sin_conciliar||0)+(c.comprobantes_emb_sin_revisar||0);
+            ${pasado&&ev.cierre&&!esColab()?(()=>{const c=ev.cierre;const warn=(c.mesas_comprobante_sin_revisar||0)+(c.cf_comprobante_sin_conciliar||0)+(c.comprobantes_emb_sin_revisar||0);
               return `<div style="margin-top:8px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;font-size:11px;color:#444;line-height:1.7" onclick="event.stopPropagation()">
                 <div style="font-weight:700;color:#111">🏁 Cierre del evento · ${new Date(c.at).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false})}</div>
                 🍾 Mesas: <strong>${c.mesas_vendidas}</strong> vendidas de ${c.mesas_total}${c.mesas_no_vendidas?` · ${c.mesas_no_vendidas} no vendidas`:""}<br>
@@ -6970,7 +7030,7 @@ VIEWS.eventos=()=>{
             ${badge({active:"Activo",draft:"Borrador",closed:"🏁 Finalizado",cancelled:"❌ Cancelado"}[ev.status]||ev.status,{active:"teal",draft:"amber",closed:"gray",cancelled:"red"}[ev.status]||"gray")}
             ${pasado?"":`<button class="btn btn-primary" style="font-size:12px;padding:5px 14px;font-weight:700" onclick="entrarEvento('${ev.id}')">Entrar →</button>`}
             ${["superadmin","owner","coordinator","cashier"].includes(CU.role)?`<button class="btn" style="font-size:11px;padding:4px 10px;font-weight:600" onclick="abrirResumenEvento('${ev.id}')">📊 Cierre</button>`:""}
-            ${pasado
+            ${esColab()?"":pasado
               ? `<button class="btn" style="font-size:11px;padding:4px 10px" onclick="restaurarEvento('${ev.id}')">Restaurar</button>${["superadmin","owner"].includes(CU.role)?`<button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="openEliminarEvento('${ev.id}')">🗑 Eliminar</button>`:""}`
               : `<button class="btn" style="font-size:11px;padding:4px 10px" onclick="openEditarEvento('${ev.id}')">Editar</button>
                  <button class="btn" style="font-size:11px;padding:4px 10px" onclick="openLayoutEvento('${ev.id}')">Layout</button>
@@ -7490,6 +7550,7 @@ let _usrTab="equipo",_usrQ="";
 const USR_GRUPOS={
   equipo:[
     {t:"Administración",roles:["superadmin","owner","coordinator"]},
+    {t:"Colaboradores (eventos puntuales)",roles:["colaborador"]},
     {t:"Puerta, VIP y caja",roles:["door_chief","door_staff","vip_staff","cashier"]},
     {t:"Embajadores",roles:["ambassador_chief","embajador"]},
   ],
@@ -7578,9 +7639,10 @@ function openNuevoUser(){
     <label class="form-label">Email</label><input class="form-input" id="nu-e" type="email" placeholder="email@productora.cl">
     <label class="form-label">Contraseña</label><input class="form-input" id="nu-p" value="guestly123">
     <label class="form-label">Rol</label>
-    <select class="form-select" id="nu-r">
+    <select class="form-select" id="nu-r" onchange="document.getElementById('nu-colab').style.display=this.value==='colaborador'?'':'none'">
       ${rolesDisponibles.map(([k,v])=>`<option value="${k}">${v.icon} ${v.label}</option>`).join("")}
     </select>
+    ${rolAsignable("colaborador")?colabEventosHtml("nu",[]).replace('id="nu-colab" style="','id="nu-colab" style="display:none;'):""}
     ${!puedeCrearOwners?`<div style="font-size:11px;color:#888;margin-top:6px">Como coordinador creas solo el staff del evento. Los embajadores los crea su jefe de embajadores desde su panel, y owners y coordinadores los nombra el owner.</div>`:""}
     <div class="modal-footer"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="saveNuevoUser()">Crear</button></div>`);
 }
@@ -7593,7 +7655,9 @@ async function saveNuevoUser(){
   // Email duplicado
   if(D.users.some(x=>x.email.toLowerCase()===email.toLowerCase())){toast("Ese email ya existe","error");return;}
   const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
-  const u={id:uid(),name,email,pass:$("nu-p")?.value||"guestly123",role:nuevoRol,puntos:0,equipo_id:null,productora_id:prodId,evento_ids:[]};
+  let evIdsNu=[];
+  if(nuevoRol==="colaborador"){evIdsNu=colabLeerEventos("nu");if(!evIdsNu.length){toast("Marca al menos un evento para el colaborador","warn");return;}}
+  const u={id:uid(),name,email,pass:$("nu-p")?.value||"guestly123",role:nuevoRol,puntos:0,equipo_id:null,productora_id:prodId,evento_ids:evIdsNu};
   D.users.push(u);
   try{await sbPost("users",[u]);await log("add_user","user",u.id,`Nuevo ${u.role}: ${name} (creado por ${CU.role})`);}catch(e){toast("Error: "+e.message,"error");}
   closeModal();toast("✓ Usuario creado","success");VIEWS.usuarios();
@@ -7663,9 +7727,10 @@ function openEditUser(uid,callbackView){
     ${u.role!=="superadmin"&&u.id===CU.id?`<label class="form-label">Rol</label><div class="alert alert-info" style="margin-top:4px">Tu rol es <strong>${ROLE_META[u.role]?.label||u.role}</strong> — nadie puede cambiarse su propio rol.</div>`:""}
     ${u.role!=="superadmin"&&u.id!==CU.id?`
       <label class="form-label">Rol</label>
-      <select class="form-select" id="eu-role">
+      <select class="form-select" id="eu-role" onchange="const c=document.getElementById('eu-colab');if(c)c.style.display=this.value==='colaborador'?'':'none'">
         ${rolesDisp.map(([k,v])=>`<option value="${k}" ${u.role===k?"selected":""}>${v.icon} ${v.label}</option>`).join("")}
       </select>
+      ${rolAsignable("colaborador")?colabEventosHtml("eu",u.role==="colaborador"?(u.evento_ids||[]):[]).replace('id="eu-colab" style="',`id="eu-colab" style="${u.role==="colaborador"?"":"display:none;"}`):""}
     `:""}
     ${u.role==="superadmin"?`<div class="alert alert-info" style="margin-top:14px"><strong>Cuenta superadmin</strong> — el rol no puede modificarse.</div>`:""}
     ${esSuper&&prods.length?`
@@ -7726,6 +7791,11 @@ async function saveEditUser(uid,callbackView){
       if(!rolAsignable(nuevoRol)){toast("No puedes asignar ese rol","error");return;}
       cambios.role=nuevoRol;
     }
+  }
+  // Eventos del colaborador
+  if(($("eu-role")?.value||u.role)==="colaborador"&&$("eu-colab")&&rolAsignable("colaborador")){
+    const evIds=colabLeerEventos("eu");if(!evIds.length){toast("Marca al menos un evento para el colaborador","warn");return;}
+    if(JSON.stringify(evIds)!==JSON.stringify(u.evento_ids||[]))cambios.evento_ids=evIds;
   }
   // Cambio de productora solo para superadmin
   if(esSuper){
@@ -14552,6 +14622,7 @@ window.amigosQuitarOk=async i=>{
   catch(e){toast("No se pudo quitar: "+e.message,"error");}
 };
 window.amigosExportar=()=>{
+  if(!puedeDescargar())return bloquearDescarga();
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);
   const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId);
   const q=s=>`"${String(s??"").replace(/"/g,'""')}"`;
@@ -14746,7 +14817,7 @@ window.embAprobarPost=(id)=>{
   const equipos=(D.equipos||[]).filter(e=>(!prodId||e.productora_id===prodId)&&(!esJefe||e.jefe_id===CU.id));
   const yaUser=(D.users||[]).find(u=>u.role==="embajador"&&(u.email||"").toLowerCase()===(p.email||"").toLowerCase());
   if(yaUser){
-    const esEmb=true;const rolTxt={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Puerta",vip_staff:"VIP",cashier:"Caja",ambassador_chief:"Jefe de embajadores",embajador:"Embajador/a",comprador:"Comprador",cumpleanero:"Cumpleañero/a"}[yaUser.role]||yaUser.role;
+    const esEmb=true;const rolTxt={superadmin:"Administrador Guestly",owner:"Dueño productora",coordinator:"Coordinador",door_chief:"Jefe de puerta",door_staff:"Puerta",vip_staff:"VIP",cashier:"Caja",colaborador:"Colaborador",ambassador_chief:"Jefe de embajadores",embajador:"Embajador/a",comprador:"Comprador",cumpleanero:"Cumpleañero/a"}[yaUser.role]||yaUser.role;
     openModal(`Aprobar a ${p.nombre} ${p.apellido}`,`
       <div class="alert alert-warn" style="margin-top:0">⚠️ El correo <strong>${p.email}</strong> ya tiene una cuenta en Guestly: <strong>${yaUser.name||""}</strong> (${rolTxt}${yaUser.equipo_id?" · equipo "+((D.equipos||[]).find(e=>e.id===yaUser.equipo_id)?.name||""):""}). No se puede crear otra con el mismo correo.</div>
       ${esEmb?`<div style="font-size:13px;color:#555;margin-bottom:10px">Puedes <strong>usar esa misma cuenta</strong>: la asignas al equipo y le avisamos por correo que ya puede entrar con su clave de siempre (si no la recuerda, la cambias desde Usuarios).</div>`
@@ -17268,7 +17339,12 @@ else if(_esPortadaPublica||(_cfUrl.has("inicio")&&/^\/(index\.html)?$/.test(loca
 // ── Guardia de navegación en dos niveles (envuelve a todos los parches de goView) ──
 const _goViewNav=goView;
 goView=function(v){
-  const panel=CU&&["superadmin","owner","coordinator"].includes(CU.role)&&!(CU.role==="superadmin"&&!CP);
+  const panel=CU&&["superadmin","owner","coordinator","colaborador"].includes(CU.role)&&!(CU.role==="superadmin"&&!CP);
+  if(CU?.role==="colaborador"){
+    if(EV_DENTRO&&!colabVeEvento(EV_DENTRO))salirEvento(false);
+    if(!COLAB_VISTAS.has(v))v=EV_DENTRO?"listas":"eventos";
+    if(v!=="eventos"&&!EV_DENTRO)v="eventos";
+  }
   if(panel){
     if(EV_VIEWS.has(v)&&!EV_DENTRO){
       if(v!=="dashboard")toast("Primero elige el evento en el que quieres trabajar","info");
