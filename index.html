@@ -11867,7 +11867,10 @@ VIEWS["base-datos"]=async()=>{
   // Lista de Amigos (si la tabla aún no existe, se omite sin romper nada)
   let amigos=[];try{if(evIn)amigos=await sbGet("amigos_inscritos",`evento_id=${evIn}`);}catch(e){}
   // Contactos importados desde Excel/CSV
-  let importados=[],_bdImpTabla=true;try{importados=await sbGet("bd_importados",prodId?`productora_id=eq.${prodId}`:"");}catch(e){_bdImpTabla=false;}
+  let importados=[],_bdImpTabla=true;try{
+    const base=`${SB_URL}/rest/v1/bd_importados?${prodId?`productora_id=eq.${prodId}&`:""}order=id`;
+    for(let desde=0;;){const r=await fetch(`${base}&offset=${desde}&limit=1000`,{headers:HDR});if(!r.ok)throw new Error(await r.text());const lote=await r.json();importados.push(...lote);if(lote.length<1000)break;desde+=lote.length;$("bd-loading")&&($("bd-loading").textContent=`Cargando contactos importados… ${importados.length}`);}
+  }catch(e){_bdImpTabla=false;}
   // ── 2) Unificar personas: misma persona = mismo RUT, o mismo correo, o mismo Instagram, o mismo WhatsApp ──
   const personas=[];const idx={rut:{},email:{},ig:{},wa:{}};
   const kRut=r=>{const n=normRut(r);return n.length>=7?n:"";};
@@ -11924,7 +11927,16 @@ VIEWS["base-datos"]=async()=>{
     email:v=>{v=String(v||"").trim().toLowerCase();return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)?v:"";},
     wa:v=>{let d=String(v||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===8)d="569"+d;else if(d.length===9&&d[0]==="9")d="56"+d;return d.length>=11?"+"+d:"";},
     ig:v=>igHandle(String(v||"")).toLowerCase().replace(/[^a-z0-9._]/g,""),
-    fecha:v=>{v=String(v||"").trim();let m=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(m)return `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;m=v.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);if(m){let y=m[3];if(y.length===2)y=(+y>30?"19":"20")+y;return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;}return "";},
+    fecha:v=>{
+      // Solo fechas reales: año entre 1920 y el actual, mes 1-12, día válido. Si no, queda vacía (no rompe la importación)
+      v=String(v||"").trim();let y,mo,d,m;
+      if(/^\d{5}$/.test(v)&&+v>7000&&+v<60000){const f=new Date(Date.UTC(1899,11,30)+(+v)*864e5);y=f.getUTCFullYear();mo=f.getUTCMonth()+1;d=f.getUTCDate();}
+      else if((m=v.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/))){y=+m[1];mo=+m[2];d=+m[3];}
+      else if((m=v.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/))){d=+m[1];mo=+m[2];y=+m[3];if(m[3].length===2)y+=y>(new Date().getFullYear()%100)?1900:2000;if(mo>12&&d<=12)[d,mo]=[mo,d];}
+      else return "";
+      if(!(y>=1920&&y<=new Date().getFullYear()&&mo>=1&&mo<=12&&d>=1&&d<=new Date(y,mo,0).getDate()))return "";
+      return `${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+    },
     gen:(v,nom)=>{v=String(v||"").trim().toLowerCase();if(/^(m|f)$/.test(v))return v==="m"?"m":"f";if(/^(h|hombre|masculino|male|varon|varón)/.test(v))return "m";if(/^(mujer|femenino|female)/.test(v))return "f";return typeof generoPorNombre==="function"?generoPorNombre(nom):"";}
   };
   const _impCol=(head,re)=>head.findIndex(h=>re.test(h));
@@ -11956,9 +11968,9 @@ VIEWS["base-datos"]=async()=>{
       ig:_impCol(head,/instagram|^ig$|^@/),fn:_impCol(head,/nacimiento|cumple|birth|fecha/),gen:_impCol(head,/genero|sexo|gender/)};
     if(c.nomC>=0&&c.nom===c.nomC)c.nom=-1;
     if([c.rut,c.mail,c.wa,c.ig].every(i=>i<0)){res.innerHTML=`<div class="alert alert-warn">No encontré columnas de RUT, correo, WhatsApp ni Instagram. Revisa que la primera fila tenga los títulos (puedes usar la plantilla).</div>`;return;}
-    const ya={rut:new Set(),email:new Set(),wa:new Set(),ig:new Set()};
+    const ya={rut:new Map(),email:new Map(),wa:new Map(),ig:new Map()};
     const kW=w=>{const d=String(w||"").replace(/\D/g,"");return d.length>=8?d.slice(-8):"";};
-    personas.forEach(p=>{const r=kRut(p.rut);if(r)ya.rut.add(r);if(p.email)ya.email.add(p.email.trim().toLowerCase());const w=kW(p.whatsapp);if(w)ya.wa.add(w);const i=kIg(p.instagram);if(i)ya.ig.add(i);});
+    personas.forEach(p=>{const r=kRut(p.rut);if(r&&!ya.rut.has(r))ya.rut.set(r,p);const e=(p.email||"").trim().toLowerCase();if(e&&!ya.email.has(e))ya.email.set(e,p);const w=kW(p.whatsapp);if(w&&!ya.wa.has(w))ya.wa.set(w,p);const i=kIg(p.instagram);if(i&&!ya.ig.has(i))ya.ig.set(i,p);});
     const vistos={rut:new Map(),email:new Map(),wa:new Map(),ig:new Map()},grupos=[];
     const out={nuevos:[],completan:[],yaEstaban:0,repetidosArchivo:0,invalidas:0,filas:0};
     const get=(row,i)=>i>=0?(row[i]||"").trim():"";
@@ -11976,10 +11988,9 @@ VIEWS["base-datos"]=async()=>{
       const g={r,k};grupos.push(g);["rut","email","wa","ig"].forEach(t=>{if(k[t])vistos[t].set(k[t],g);});
     });
     grupos.forEach(({r,k})=>{
-      const existe=(k.rut&&ya.rut.has(k.rut))||(k.email&&ya.email.has(k.email))||(k.wa&&ya.wa.has(k.wa))||(k.ig&&ya.ig.has(k.ig));
-      if(!existe){out.nuevos.push(r);return;}
+      const p=(k.rut&&ya.rut.get(k.rut))||(k.email&&ya.email.get(k.email))||(k.wa&&ya.wa.get(k.wa))||(k.ig&&ya.ig.get(k.ig));
+      if(!p){out.nuevos.push(r);return;}
       // Ya existe: solo se guarda si trae algún dato que esa persona no tenía
-      const p=(k.rut&&personas.find(x=>kRut(x.rut)===k.rut))||(k.email&&personas.find(x=>(x.email||"").toLowerCase()===k.email))||(k.wa&&personas.find(x=>kW(x.whatsapp)===k.wa))||(k.ig&&personas.find(x=>kIg(x.instagram)===k.ig));
       const aporta=p&&((r.rut&&!p.rut)||(r.email&&!p.email)||(r.whatsapp&&!p.whatsapp)||(r.instagram&&!p.instagram)||(r.fecha_nacimiento&&!p.fecha_nacimiento));
       if(aporta)out.completan.push(r);else out.yaEstaban++;
     });
@@ -11998,10 +12009,11 @@ VIEWS["base-datos"]=async()=>{
   };
   window._bdImportarOk=async()=>{
     const I=window._bdImp;if(!I)return;
-    const filas=[...I.nuevos,...I.completan].map(r=>({id:uid(),productora_id:prodId,nombre:r.nombre||null,apellido:r.apellido||null,rut:r.rut||null,email:r.email||null,whatsapp:r.whatsapp||null,instagram:r.instagram||null,fecha_nacimiento:r.fecha_nacimiento||null,genero:r.genero||null,archivo:I.archivo,importado_por:CU?.email||null,created_at:now()}));
+    if(!I.lote)I.lote=[...I.nuevos,...I.completan].map(r=>({id:uid(),productora_id:prodId,nombre:r.nombre||null,apellido:r.apellido||null,rut:r.rut||null,email:r.email||null,whatsapp:r.whatsapp||null,instagram:r.instagram||null,fecha_nacimiento:r.fecha_nacimiento||null,genero:r.genero||null,archivo:I.archivo,importado_por:CU?.email||null,created_at:now()}));
+    const filas=I.lote;I.hechas=I.hechas||0;
     const btn=$("bd-imp-ok");btn.disabled=true;
     try{
-      for(let i=0;i<filas.length;i+=500){btn.textContent=`Importando ${Math.min(i+500,filas.length)} de ${filas.length}…`;await sbPost("bd_importados",filas.slice(i,i+500));}
+      for(let i=I.hechas;i<filas.length;i+=500){btn.textContent=`Importando ${Math.min(i+500,filas.length)} de ${filas.length}…`;await fetch(`${SB_URL}/rest/v1/bd_importados`,{method:"POST",headers:{...HDR,"Prefer":"return=minimal"},body:JSON.stringify(filas.slice(i,i+500))}).then(async r=>{if(!r.ok)throw new Error(await r.text());});I.hechas=Math.min(i+500,filas.length);}
       await log("bd_importar","base_datos",null,`Importó "${I.archivo}": ${I.nuevos.length} nuevas, ${I.completan.length} completan datos, ${I.yaEstaban} ya estaban, ${I.repetidosArchivo} repetidas, ${I.invalidas} sin contacto`);
     }catch(e){btn.disabled=false;btn.textContent="Reintentar";return toast("No se pudo importar: "+e.message,"error");}
     closeModal();toast(`✓ ${I.nuevos.length} contactos nuevos sumados a la Base de Datos${I.completan.length?` · ${I.completan.length} completaron datos`:""}`,"success");
