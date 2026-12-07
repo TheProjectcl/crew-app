@@ -11937,8 +11937,8 @@ VIEWS["base-datos"]=async()=>{
       const partes=p.email.split("@")[0].toLowerCase().split(/[._\-]+/).map(x=>limpiar(x.replace(/\d+/g,""))).filter(x=>x.length>=3);
       let nom="",ape="";
       for(const [i,x] of partes.entries()){
-        if(!nom&&esNom(x)){nom=x;const sig=partes[i+1];if(sig&&!esNom(sig)&&!NO_APE.has(sig)&&/^[a-zñ]+$/.test(sig))ape=sig;continue;}   // nombre.apellido: lo que viene justo después del nombre es el apellido
-        if(!nom){const pre=[...x].map((_,i)=>x.slice(0,i+1)).filter(q=>q.length>=4&&esNom(q)&&esApe(x.slice(q.length))).pop();if(pre){nom=pre;ape=ape||x.slice(pre.length);continue;}}
+        if(!nom&&esNom(x)){nom=x;const sig=partes[i+1];if(sig&&(!esNom(sig)||(apellidos.get(sig)?.n||0)>=2)&&!NO_APE.has(sig)&&/^[a-zñ]+$/.test(sig))ape=sig;continue;}   // nombre.apellido: lo que viene justo después del nombre es el apellido
+        if(!nom){const pre=[...x].map((_,i)=>x.slice(0,i+1)).filter(q=>q.length>=4&&esNom(q)&&esApe(limpiar(x.slice(q.length)))).pop();if(pre){nom=pre;ape=ape||limpiar(x.slice(pre.length));continue;}}
         if(!ape&&esApe(x))ape=x;
       }
       if(!nom)return;
