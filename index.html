@@ -12270,18 +12270,18 @@ VIEWS["base-datos"]=async()=>{
   window._bdInsertarLink=()=>{
     const t=$("bd-camp-cuerpo");
     window._bdLinkPos=t?{a:t.selectionStart??t.value.length,b:t.selectionEnd??t.value.length}:null;
+    window._bdLinkTipo=null;
     openModal("Insertar link",`
-      <div style="margin-bottom:12px"><label class="form-label">Texto que se verá en el correo</label><input class="form-input" id="bd-link-txt" placeholder="Ej: Comprar mi entrada"></div>
-      <div style="margin-bottom:6px"><label class="form-label">Link al que lleva</label><input class="form-input" id="bd-link-url" placeholder="Pega aquí el link, ej: guestly.cl"></div>
-      <div style="font-size:11px;color:var(--ink-4)">Copia el link desde la barra del navegador y pégalo tal cual.</div>
-      <div style="margin:14px 0 6px;font-size:10px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--ink-4)">O inserta un link de Guestly con un click</div>
-      <select id="bd-link-ev" class="form-input" style="margin-bottom:8px;font-size:13px">${(typeof evsOperativos==="function"?evsOperativos(CU?.role==="superadmin"?(CP?.id||null):CU?.productora_id):[]).map(e=>`<option value="${e.id}">${e.name}</option>`).join("")||`<option value="">(sin eventos activos)</option>`}</select>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" class="btn" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('cf')">Postulación Close Friends</button>
-        <button type="button" class="btn" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('evento')">Página del evento</button>
-        <button type="button" class="btn" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('emb')">Postulación Embajadores</button>
-        <button type="button" class="btn" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('cumple')">Postulación Cumpleaños</button>
+      <div style="font-size:13px;font-weight:600;margin-bottom:6px">1. Elige a dónde lleva el link</div>
+      <select id="bd-link-ev" class="form-input" style="margin-bottom:8px;font-size:13px" onchange="window._bdLinkTipo&&window._bdLinkPre(window._bdLinkTipo)">${(typeof evsOperativos==="function"?evsOperativos(CU?.role==="superadmin"?(CP?.id||null):CU?.productora_id):[]).map(e=>`<option value="${e.id}">${e.name}</option>`).join("")||`<option value="">(sin eventos activos)</option>`}</select>
+      <div style="display:flex;gap:6px;flex-wrap:wrap" id="bd-link-chips">
+        <button type="button" class="btn" data-t="cumple" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('cumple')">Postulación Cumpleaños</button>
+        <button type="button" class="btn" data-t="cf" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('cf')">Postulación Close Friends</button>
+        <button type="button" class="btn" data-t="evento" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('evento')">Página del evento</button>
+        <button type="button" class="btn" data-t="emb" style="font-size:12px;padding:5px 10px" onclick="window._bdLinkPre('emb')">Postulación Embajadores</button>
       </div>
+      <div style="margin:14px 0 6px"><label class="form-label">Link al que lleva</label><input class="form-input" id="bd-link-url" placeholder="Se completa solo al elegir arriba, o pega otro link" oninput="window._bdLinkTipo=null;document.querySelectorAll('#bd-link-chips .btn').forEach(b=>b.classList.remove('btn-primary'))"></div>
+      <div style="margin-bottom:6px"><label class="form-label">2. Texto que se verá en el correo</label><input class="form-input" id="bd-link-txt" placeholder="Ej: Inscribir mi cumpleaños" oninput="this.dataset.auto=''"></div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModal()">Cancelar</button>
         <button class="btn btn-primary" onclick="window._bdLinkOk()">Insertar link</button>
@@ -12296,13 +12296,11 @@ VIEWS["base-datos"]=async()=>{
     else if(tipo==="evento"){ if(!evId)return toast("Elige el evento primero","warn"); url=`${CF_APP_URL}/?evento=${evId}`; def="Ver el evento y comprar"; }
     else if(tipo==="emb"){ if(!pid)return toast("No encuentro tu productora","warn"); url=`${CF_APP_URL}/?emb=${pid}`; def="Postular como embajadora"; }
     else if(tipo==="cumple"){ if(!evId)return toast("Elige el evento primero","warn"); url=`${CF_APP_URL}/?cumple=${evId}`; def="Inscribir mi cumpleaños"; }
-    const texto=($("bd-link-txt")?.value||"").trim()||def;
-    closeModal();
-    const pos=window._bdLinkPos;
-    const t=$("bd-camp-cuerpo");
-    if(t&&pos){t.selectionStart=pos.a;t.selectionEnd=pos.b;}
-    _bdInsertarEnCuerpo(`<a href="${url}" style="color:#13894A;font-weight:700">${texto}</a>`);
-    toast("Link insertado: "+texto,"ok");
+    // Completa el link y el texto (si está vacío o tiene un texto sugerido anterior); se inserta con "Insertar link"
+    window._bdLinkTipo=tipo;
+    $("bd-link-url").value=url;
+    const tx=$("bd-link-txt");if(tx&&(!tx.value.trim()||tx.dataset.auto==="1")){tx.value=def;tx.dataset.auto="1";}
+    document.querySelectorAll('#bd-link-chips .btn').forEach(b=>b.classList.toggle('btn-primary',b.dataset.t===tipo));
   };
   window._bdLinkOk=()=>{
     const texto=($("bd-link-txt")?.value||"").trim();
