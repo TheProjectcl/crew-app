@@ -11918,7 +11918,7 @@ VIEWS["base-datos"]=async()=>{
   embs.forEach(x=>agregar({...x,origen:"embajadora",evento_id:null,ingreso:false,fecha:x.created_at||""}));
   compradores.filter(u=>u.role==="embajador").forEach(u=>agregar({...splitNombre(u.name),email:u.email,whatsapp:u.whatsapp,instagram:u.instagram,origen:"embajadora",evento_id:null,ingreso:false,fecha:""}));
   // Contactos importados (van al final: si la persona ya existía, solo completan datos que faltaban)
-  importados.forEach(x=>agregar({...x,origen:"importado",evento_id:null,ingreso:false,fecha:x.created_at||""}));
+  importados.forEach(x=>{const p=agregar({...x,origen:x.archivo==="Completado a mano"?"manual":"importado",evento_id:null,ingreso:false,fecha:x.created_at||""});(p.impIds||(p.impIds=[])).push(x.id);});
   personas.forEach(p=>{if(p.nombre&&!p.apellido){const s=splitNombre(p.nombre);p.nombre=s.nombre;p.apellido=s.apellido;}});
   // ── Personas sin nombre: se deduce desde el correo (ej. kimberly.grimberg59@ → Kimberly Grimberg) ──
   // Solo si la parte del correo es un nombre que ya aparece en tu base (y el apellido, uno que también aparece). No se guarda: solo se muestra y se usa en campañas.
@@ -12044,7 +12044,7 @@ VIEWS["base-datos"]=async()=>{
     closeModal();toast(`✓ ${I.nuevos.length} contactos nuevos sumados a la Base de Datos${I.completan.length?` · ${I.completan.length} completaron datos`:""}`,"success");
     VIEWS["base-datos"]();
   };
-  const ORIG={cf:["🌸","Close Friends","#EC4899"],cumple:["🎂","Cumpleañero/a","#854d0e"],inv_cumple:["🎂","Invitado cumple","#b45309"],lista:["👥","Lista / staff","#534AB7"],mesa:["🍾","Mesa VIP","#0e7490"],mesa_comprador:["🍾","Comprador mesa","#0e7490"],embajadora:["📣","Embajadora","#7c3aed"],amigos:["🤝","Lista de Amigos","#0f766e"],importado:["📥","Importado","#475569"]};
+  const ORIG={cf:["🌸","Close Friends","#EC4899"],cumple:["🎂","Cumpleañero/a","#854d0e"],inv_cumple:["🎂","Invitado cumple","#b45309"],lista:["👥","Lista / staff","#534AB7"],mesa:["🍾","Mesa VIP","#0e7490"],mesa_comprador:["🍾","Comprador mesa","#0e7490"],embajadora:["📣","Embajadora","#7c3aed"],amigos:["🤝","Lista de Amigos","#0f766e"],importado:["📥","Importado","#475569"],manual:["✎","Completado a mano","#64748b"]};
   // ── 3) Filtros y tabla ──
   // WhatsApp clickeable: abre el chat directo. Números chilenos sin código de país se completan con 56.
   const bdWaNum=w=>{let d=String(w||"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===8)d="569"+d;else if(d.length===9&&d[0]==="9")d="56"+d;return d.length>=10?d:"";};
@@ -12062,22 +12062,24 @@ VIEWS["base-datos"]=async()=>{
     if(fContacto==="email")f=f.filter(p=>p.email);
     if(fContacto==="whatsapp")f=f.filter(p=>p.whatsapp);
     if(fContacto==="ingreso")f=f.filter(p=>p.ingresos.size>0);
+    if(fContacto==="pendiente")f=f.filter(p=>!p.nombre);
     if(fDesde||fHasta)f=f.filter(p=>{if(!p.fecha_nacimiento)return false;const fn=p.fecha_nacimiento.slice(5);if(fDesde&&fHasta)return fDesde<=fHasta?(fn>=fDesde&&fn<=fHasta):(fn>=fDesde||fn<=fHasta);if(fDesde)return fn>=fDesde;return fn<=fHasta;});
     if(q){const nq=acrNorm(q);f=f.filter(p=>[p.nombre+" "+p.apellido,p.rut,p.email,p.instagram,p.whatsapp].some(v=>acrNorm(v||"").includes(nq)));}
     f=[...f].sort((a,b)=>(a.nombre+" "+a.apellido).localeCompare(b.nombre+" "+b.apellido,"es"));
     window._bdFiltrados=f;
     const conMail=f.filter(p=>p.email).length;
-    const cnt=$("bd-count");if(cnt)cnt.textContent=`${f.length} persona${f.length!==1?"s":""} · ${conMail} con correo`;
+    const pend=personas.filter(p=>!p.nombre).length;
+    const cnt=$("bd-count");if(cnt)cnt.innerHTML=`${f.length} persona${f.length!==1?"s":""} · ${conMail} con correo${pend&&fContacto!=="pendiente"?` · <a href="#" onclick="event.preventDefault();window._bdVerPendientes()" style="color:#b45309;font-weight:600">${pend} sin nombre (pendientes)</a>`:""}`;
     const el=$("bd-camp-count");if(el)el.textContent=conMail;
     const campBtn=$("bd-camp-send-btn");if(campBtn)campBtn.textContent=`📨 Enviar a ${conMail} contacto${conMail!==1?"s":""}`;
     const tbody=$("bd-tbody");if(!tbody)return;
     const MAX=500;
-    tbody.innerHTML=f.length?f.slice(0,MAX).map(p=>{
+    tbody.innerHTML=f.length?f.slice(0,MAX).map((p,i)=>{
       const fnac=p.fecha_nacimiento?`${p.fecha_nacimiento.slice(8,10)}/${p.fecha_nacimiento.slice(5,7)}/${p.fecha_nacimiento.slice(0,4)}`:"—";
       const genLbl=p.genero==="m"?"♂ H":p.genero==="f"?"♀ M":"—";
       const evsTxt=[...p.eventos].map(evNombre).filter(Boolean);
       return `<tr style="border-bottom:1px solid var(--line)">
-        <td style="padding:8px"><div style="font-weight:500">${p.nombre} ${p.apellido}</div><div style="font-size:11px;color:var(--ink-4)">${p.rut?fmtRut(p.rut):""}</div></td>
+        <td style="padding:8px">${p.nombre?`<div style="font-weight:500">${escH(p.nombre)} ${escH(p.apellido||"")}</div>${p.nombreDeCorreo?`<div style="font-size:10px;color:var(--ink-4)">Nombre tomado del correo · <a href="#" onclick="event.preventDefault();window._bdCompletar(${i})" style="color:var(--accent-ink)">Corregir</a></div>`:""}`:`<span style="font-size:11px;font-weight:700;color:#b45309;background:#fef3c7;border-radius:5px;padding:2px 7px">Pendiente: sin nombre</span> <a href="#" onclick="event.preventDefault();window._bdCompletar(${i})" style="font-size:12px;color:var(--accent-ink);font-weight:600;margin-left:4px">Completar</a>`}<div style="font-size:11px;color:var(--ink-4)">${p.rut?fmtRut(p.rut):""}</div></td>
         <td style="padding:8px;font-size:12px">${p.email||"—"}</td>
         <td style="padding:8px;font-size:12px">${p.instagram?`<a href="https://instagram.com/${p.instagram}" target="_blank" style="color:var(--accent-ink)">@${p.instagram}</a>`:"—"}</td>
         <td style="padding:8px;font-size:12px">${bdWaLink(p.whatsapp)}</td>
@@ -12086,6 +12088,34 @@ VIEWS["base-datos"]=async()=>{
         <td style="padding:8px"><div style="display:flex;gap:3px;flex-wrap:wrap">${[...p.origenes].map(o=>{const d=ORIG[o]||["•",o,"#555"];return `<span title="${d[1]}" style="font-size:10px;font-weight:700;color:${d[2]};background:${d[2]}18;border-radius:5px;padding:1px 6px;white-space:nowrap">${d[0]} ${d[1]}</span>`;}).join("")}</div></td>
         <td style="padding:8px;font-size:11px;color:var(--ink-3)" title="${evsTxt.join(" · ")}">${evsTxt.length?`<strong>${evsTxt.length}</strong> evento${evsTxt.length!==1?"s":""}${p.ingresos.size?` · <span style="color:#166534">${p.ingresos.size} ingres${p.ingresos.size!==1?"os":"o"}</span>`:""}<div style="color:var(--ink-4);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${evsTxt.join(" · ")}</div>`:"—"}</td>
       </tr>`;}).join("")+(f.length>MAX?`<tr><td colspan="8" style="text-align:center;color:var(--ink-4);padding:14px;font-size:12px">Mostrando ${MAX} de ${f.length}. Afina el filtro o exporta el CSV para ver todo.</td></tr>`:""):`<tr><td colspan="8" style="text-align:center;color:var(--ink-4);padding:24px">Sin personas con esos filtros.</td></tr>`;
+  };
+  // ── Pendientes sin nombre: verlos y completarlos ──
+  window._bdVerPendientes=()=>{fContacto="pendiente";const s=$("bd-sel-contacto");if(s)s.value="pendiente";renderTabla();};
+  window._bdCompletar=i=>{
+    const p=(window._bdFiltrados||[])[i];if(!p)return;
+    openModal(p.nombre?"Corregir nombre":"Completar nombre",`
+      <div style="font-size:13px;color:var(--ink-3);margin-bottom:10px">${escH([p.email,p.whatsapp,p.instagram?"@"+p.instagram:"",p.rut?fmtRut(p.rut):""].filter(Boolean).join(" · "))}</div>
+      <div class="form-row"><div class="form-group"><label class="form-label">Nombre</label><input class="form-input" id="bdc-nom" value="${escH(p.nombre||"")}"></div>
+      <div class="form-group"><label class="form-label">Apellido</label><input class="form-input" id="bdc-ape" value="${escH(p.apellido||"")}"></div></div>
+      <div class="modal-footer"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" id="bdc-ok" onclick="window._bdCompletarOk(${i})">Guardar</button></div>`);
+    setTimeout(()=>$("bdc-nom")?.focus(),50);
+  };
+  window._bdCompletarOk=async i=>{
+    const p=(window._bdFiltrados||[])[i];if(!p)return;
+    const nombre=$("bdc-nom").value.trim(),apellido=$("bdc-ape").value.trim();
+    if(!nombre)return toast("Escribe el nombre","warn");
+    const btn=$("bdc-ok");btn.disabled=true;btn.textContent="Guardando…";
+    try{
+      if(p.impIds?.length){
+        await sbPatch("bd_importados",`id=in.(${p.impIds.join(",")})`,{nombre,apellido:apellido||null});
+      }else{
+        // Persona que viene de otro módulo sin nombre: se guarda el nombre aparte, sin tocar el registro original
+        const id=uid();await sbPost("bd_importados",[{id,productora_id:prodId,nombre,apellido:apellido||null,rut:p.rut||null,email:p.email||null,whatsapp:p.whatsapp||null,instagram:p.instagram||null,fecha_nacimiento:p.fecha_nacimiento||null,genero:p.genero||null,archivo:"Completado a mano",importado_por:CU?.email||null,created_at:now()}]);
+        p.impIds=[id];p.origenes.add("manual");
+      }
+    }catch(e){btn.disabled=false;btn.textContent="Guardar";return toast("No se pudo guardar: "+e.message,"error");}
+    p.nombre=nombre;p.apellido=apellido;delete p.nombreDeCorreo;if(!p.genero&&typeof generoPorNombre==="function")p.genero=generoPorNombre(nombre)||"";
+    closeModal();toast("✓ Nombre guardado","success");renderTabla();
   };
   const totales=Object.keys(ORIG).map(k=>[k,personas.filter(p=>p.origenes.has(k)).length]);
   const render=()=>{
@@ -12106,7 +12136,7 @@ VIEWS["base-datos"]=async()=>{
         <select class="form-input" id="bd-sel-origen" style="max-width:170px;margin:0"><option value="todos">Todas las fuentes</option>${Object.entries(ORIG).map(([k,d])=>`<option value="${k}">${d[0]} ${d[1]}</option>`).join("")}</select>
         <select class="form-input" id="bd-sel-ev" style="max-width:180px;margin:0"><option value="todos">Todos los eventos</option>${[...evs].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(e=>`<option value="${e.id}">${e.name}${e.date?" · "+e.date.slice(5):""}</option>`).join("")}</select>
         <select class="form-input" id="bd-sel-genero" style="max-width:120px;margin:0"><option value="todos">♀♂ Todos</option><option value="m">♂ Hombres</option><option value="f">♀ Mujeres</option></select>
-        <select class="form-input" id="bd-sel-contacto" style="max-width:160px;margin:0"><option value="todos">Con o sin contacto</option><option value="email">Solo con correo</option><option value="whatsapp">Solo con WhatsApp</option><option value="ingreso">Solo quienes ingresaron</option></select>
+        <select class="form-input" id="bd-sel-contacto" style="max-width:160px;margin:0"><option value="todos">Con o sin contacto</option><option value="email">Solo con correo</option><option value="whatsapp">Solo con WhatsApp</option><option value="ingreso">Solo quienes ingresaron</option><option value="pendiente">Pendientes: sin nombre</option></select>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center">
         <div style="display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 10px">
