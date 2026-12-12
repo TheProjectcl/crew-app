@@ -8032,6 +8032,18 @@ function guardiaBuscar(rut){
   let items=[];try{items=acrTotalItems().filter(it=>it.rut&&rutClave(it.rut)===k);}catch(e){}
   return {bloq,items};
 }
+// Sonidos del escáner (se generan en el navegador; en iPhone se activan con el primer toque en la pantalla)
+let _gdAudio=null;
+function guardiaAudioActivar(){try{_gdAudio=_gdAudio||new (window.AudioContext||window.webkitAudioContext)();if(_gdAudio.state==="suspended")_gdAudio.resume();}catch(e){}}
+function guardiaSonido(tipo){
+  try{
+    guardiaAudioActivar();const ac=_gdAudio;if(!ac)return;const t0=ac.currentTime+0.02;
+    const tono=(f,ini,dur,forma="sine",vol=0.35)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=forma;o.frequency.value=f;g.gain.setValueAtTime(0.0001,t0+ini);g.gain.exponentialRampToValueAtTime(vol,t0+ini+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+ini+dur);o.connect(g).connect(ac.destination);o.start(t0+ini);o.stop(t0+ini+dur+0.05);};
+    if(tipo==="ok"){tono(880,0,0.14);tono(1320,0.15,0.22);}                       // aprobado: dos tonos que suben
+    else if(tipo==="bloq"){tono(180,0,0.55,"square",0.25);tono(140,0.6,0.55,"square",0.25);} // bloqueado: zumbido grave
+    else {tono(520,0,0.18,"triangle");tono(390,0.22,0.28,"triangle");}           // sin entrada: dos tonos que bajan
+  }catch(e){}
+}
 function guardiaMostrar(rut,{bloq,items}){
   const el=$("gd-res");if(!el)return;
   const limpio=t=>String(t||"").replace(/^[^\p{L}\p{N}]+/u,"").trim();
@@ -8060,12 +8072,15 @@ function guardiaMostrar(rut,{bloq,items}){
     html=cab("#b91c1c","#fff","NO PUEDE ENTRAR","Está en la lista de bloqueo");
     if(items.length)html+=`<div style="font-size:12px;color:var(--ink-4);margin-top:10px">Aunque aparece en:</div>${lista}`;
     try{navigator.vibrate&&navigator.vibrate([200,100,200,100,200]);}catch(e){}
+    guardiaSonido("bloq");
   }else if(items.length){
     html=cab("#15803d","#fff","TIENE ENTRADA",items.length>1?`Aparece en ${items.length} listas`:"")+lista;
     try{navigator.vibrate&&navigator.vibrate(120);}catch(e){}
+    guardiaSonido("ok");
   }else{
     html=cab("#f59e0b","#1a1a1a","NO TIENE ENTRADA","No está en ninguna lista. Debe comprar su entrada.");
     try{navigator.vibrate&&navigator.vibrate([120,80,120]);}catch(e){}
+    guardiaSonido("no");
   }
   el.innerHTML=html;
 }
@@ -8103,10 +8118,11 @@ function renderGuardia(mc){
       <div id="gd-cam-msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;text-align:center;padding:20px">Activando cámara…</div>
       <button type="button" onclick="guardiaLinterna()" style="position:absolute;right:10px;bottom:10px;background:rgba(255,255,255,.9);border:0;border-radius:20px;padding:6px 12px;font-size:12px;font-weight:700">Linterna</button>
     </div>
-    <div style="font-size:12px;color:var(--ink-4);margin:8px 0">Apunta al <b>código QR de atrás del carnet</b>. Si no se lee, escribe el RUT.</div>
+    <div style="font-size:12px;color:var(--ink-4);margin:8px 0">Apunta al <b>código QR de atrás del carnet</b>. Si no se lee, escribe el RUT. Toca la pantalla una vez para activar el sonido.</div>
     <div style="display:flex;gap:8px"><input class="form-input" id="gd-rut" inputmode="text" autocomplete="off" placeholder="RUT o lectura de pistola" style="flex:1;margin:0;font-size:16px"><button class="btn btn-primary" onclick="guardiaProcesar($('gd-rut').value);$('gd-rut').value=''">Revisar</button></div>
     <div id="gd-res" style="margin-top:14px"></div>
   </div>`;
+  mc.addEventListener("pointerdown",guardiaAudioActivar,{passive:true});
   $("gd-rut").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();_gdUlt={r:"",at:0};guardiaProcesar(e.target.value);e.target.value="";}});
   guardiaCargar(true);
   (async()=>{
