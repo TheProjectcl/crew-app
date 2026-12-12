@@ -5718,7 +5718,7 @@ VIEWS.bloqueo=(q)=>{
   const todos=(D.lista_bloqueo||[]).filter(b=>b.productora_id===prodId);
   if(q!==undefined)_blQ=q;
   const nq=acrNorm(_blQ||"");
-  const lista=nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email].some(v=>acrNorm(v).includes(nq))):todos;
+  const lista=nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email,b.evento_nombre].some(v=>acrNorm(v).includes(nq))):todos;
   const hoyISO=new Date().toISOString().slice(0,10);
   const vigentes=todos.filter(b=>!b.vence||b.vence>=hoyISO).length;
   $("main-content").innerHTML=`
@@ -5742,15 +5742,16 @@ VIEWS.bloqueo=(q)=>{
       ${_blQ&&!lista.length?`<div style="margin-top:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px;font-size:13px;color:#166534">✅ <strong>"${_blQ.replace(/</g,"&lt;")}"</strong> no está en la lista de bloqueo.</div>`:""}
     </div>
     <div class="card"><div class="table-wrap"><table class="data-table">
-      <thead><tr><th>Nombre</th><th>RUT</th><th>Motivo</th><th>Vence</th><th>Agregado</th><th></th></tr></thead>
+      <thead><tr><th>Nombre</th><th>RUT</th><th>Motivo</th><th>Evento</th><th>Vence</th><th>Agregado</th><th></th></tr></thead>
       <tbody>${lista.length?lista.map(b=>{const hoy=new Date().toISOString().slice(0,10);const vencido=b.vence&&b.vence<hoy;return `<tr style="${vencido?"opacity:.55":""}">
         <td><strong>${b.nombre}</strong>${vencido?` <span style="font-size:10px;background:#e5e7eb;color:#555;padding:2px 6px;border-radius:6px;font-weight:600">bloqueo vencido</span>`:""}</td>
         <td style="font-size:12px">${rutValido(b.rut)?fmtRut(b.rut):`<span style="color:#9a3412;font-weight:600">${b.rut?escH(b.rut)+" (inválido)":"Sin RUT"}</span><br><button class="btn" style="font-size:10px;padding:2px 7px;margin-top:3px" onclick="bloqueoAgregarRut('${b.id}')">Agregar RUT</button>`}</td>
-        <td style="font-size:12px;color:#888">${b.motivo||"—"}</td>
+        <td style="font-size:12px;color:#888">${b.motivo?escH(b.motivo):"—"}</td>
+        <td style="font-size:12px;color:#555">${b.evento_nombre?escH(b.evento_nombre):"—"}${b.bloqueado_por?`<div style="font-size:10px;color:#aaa">por ${escH(b.bloqueado_por)}</div>`:""}</td>
         <td style="font-size:12px;font-weight:600;color:${b.vence?(vencido?"#6b7280":"#92400E"):"#991B1B"}">${b.vence?fmtFechaBloqueo(b.vence):"🚫 Permanente"}</td>
         <td style="font-size:11px;color:#aaa">${fmtDT(b.created_at)}</td>
         <td><button class="btn btn-danger" style="padding:3px 8px;font-size:11px" onclick="delBloqueo('${b.id}')">✕</button></td>
-      </tr>`;}).join(""):`<tr><td colspan="6" style="text-align:center;color:#aaa;padding:20px">${_blQ?"Sin resultados para la búsqueda.":"Sin personas bloqueadas."}</td></tr>`}</tbody>
+      </tr>`;}).join(""):`<tr><td colspan="7" style="text-align:center;color:#aaa;padding:20px">${_blQ?"Sin resultados para la búsqueda.":"Sin personas bloqueadas."}</td></tr>`}</tbody>
     </table></div></div>`;
   const inp=$("bl-q");if(inp&&q!==undefined){inp.focus();inp.setSelectionRange(inp.value.length,inp.value.length);}
 };
@@ -8067,17 +8068,19 @@ function guardiaMostrar(rut,{bloq,items}){
       ${it.pulsera||it.entradas>1?`<div style="font-size:14px;color:var(--ink-2,#333);margin-top:3px">${it.pulsera?`Entrada: <b>${escH(it.pulsera)}</b>`:""}${it.entradas>1?`${it.pulsera?" · ":""}${it.entradas} entradas`:""}</div>`:""}
       ${ya?`<div style="font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 8px;margin-top:6px;display:inline-block">Ya ingresó con esta entrada</div>`:""}
     </div>`;}).join("");
+  window._gdActual={rut,nombre};
+  const btnBloq=`<button class="btn" style="width:100%;margin-top:14px;padding:12px;font-weight:700;color:#b91c1c;border-color:#fca5a5;background:#fff" onclick="guardiaBloquear()">Bloquear a esta persona</button>`;
   let html;
   if(bloq){
     html=cab("#b91c1c","#fff","ACCESO DENEGADO","");
     try{navigator.vibrate&&navigator.vibrate([200,100,200,100,200]);}catch(e){}
     guardiaSonido("bloq");
   }else if(items.length){
-    html=cab("#15803d","#fff","TIENE ENTRADA",items.length>1?`Aparece en ${items.length} listas`:"")+lista;
+    html=cab("#15803d","#fff","TIENE ENTRADA",items.length>1?`Aparece en ${items.length} listas`:"")+lista+btnBloq;
     try{navigator.vibrate&&navigator.vibrate(120);}catch(e){}
     guardiaSonido("ok");
   }else{
-    html=cab("#f59e0b","#1a1a1a","NO TIENE ENTRADA","No está en ninguna lista. Debe comprar su entrada.");
+    html=cab("#f59e0b","#1a1a1a","NO TIENE ENTRADA","No está en ninguna lista. Debe comprar su entrada.")+btnBloq;
     try{navigator.vibrate&&navigator.vibrate([120,80,120]);}catch(e){}
     guardiaSonido("no");
   }
@@ -8096,6 +8099,39 @@ async function guardiaProcesar(texto){
     if(!r.bloq&&!r.items.length&&Date.now()-_gdCargado>15000){el.innerHTML=`<div style="text-align:center;padding:20px;color:var(--ink-4)">Revisando…</div>`;await guardiaCargar(true);r=guardiaBuscar(rut);}
     guardiaMostrar(rut,r);
   }finally{_gdOcupado=false;}
+}
+// Bloquear desde el escáner: queda en la lista de bloqueo de la productora con motivo, evento y quién lo bloqueó
+function guardiaBloquear(){
+  const a=window._gdActual;if(!a?.rut)return;
+  const ev=D.eventos.find(e=>e.id===currentEvId);
+  openModal("Bloquear a esta persona",`
+    <div style="font-size:13px;color:var(--ink-3);margin-bottom:10px">RUT <b>${fmtRut(a.rut)}</b>${ev?` · evento <b>${escH(ev.name)}</b>`:""}. Queda bloqueada en <b>todos los eventos</b> de la productora.</div>
+    <div class="form-group"><label class="form-label">Nombre y apellido</label><input class="form-input" id="gdb-n" value="${escH(a.nombre||"")}" placeholder="Como aparece en el carnet"></div>
+    <div class="form-group"><label class="form-label">Motivo</label><textarea class="form-input" id="gdb-m" rows="3" placeholder="Ej: pelea en la fila, agresión al staff, intento de ingreso con entrada falsa"></textarea></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-danger" id="gdb-ok" onclick="guardiaBloquearOk()">Bloquear</button></div>`);
+  setTimeout(()=>$(a.nombre?"gdb-m":"gdb-n")?.focus(),50);
+}
+async function guardiaBloquearOk(){
+  const a=window._gdActual;if(!a?.rut)return;
+  const nombre=($("gdb-n")?.value||"").trim(),motivo=($("gdb-m")?.value||"").trim();
+  if(!nombre)return toast("Escribe el nombre como aparece en el carnet","warn");
+  if(!motivo)return toast("Escribe el motivo del bloqueo","warn");
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  if(chequearBloqueo("",a.rut,prodId)){closeModal();return guardiaMostrar(a.rut,guardiaBuscar(a.rut));}
+  const ev=D.eventos.find(e=>e.id===currentEvId);
+  const b={id:uid(),productora_id:prodId,nombre,rut:fmtRut(a.rut),motivo,vence:null,created_at:now(),created_by:CU?.id,evento_id:ev?.id||null,evento_nombre:ev?.name||null,bloqueado_por:CU?.name||CU?.email||null};
+  const btn=$("gdb-ok");btn.disabled=true;btn.textContent="Bloqueando…";
+  try{await sbPost("lista_bloqueo",[b]);}
+  catch(e){
+    // Si aún no existen las columnas nuevas, se guarda igual con el evento dentro del motivo
+    const {evento_id,evento_nombre,bloqueado_por,...base}=b;
+    try{await sbPost("lista_bloqueo",[{...base,motivo:`${motivo}${evento_nombre?` · Evento: ${evento_nombre}`:""}${bloqueado_por?` · Por: ${bloqueado_por}`:""}`}]);}
+    catch(e2){btn.disabled=false;btn.textContent="Bloquear";return toast("No se pudo bloquear: "+e2.message,"error");}
+  }
+  (D.lista_bloqueo=D.lista_bloqueo||[]).push(b);
+  try{await log("add_bloqueo","bloqueo",b.id,`Bloqueado desde el escáner: ${nombre} ${b.rut}${ev?` (${ev.name})`:""} · ${motivo}`);}catch(e){}
+  closeModal();toast("Persona bloqueada","success");
+  guardiaMostrar(a.rut,guardiaBuscar(a.rut));
 }
 function guardiaDetener(){if(_gdTimer){clearInterval(_gdTimer);_gdTimer=null;}if(_gdStream){_gdStream.getTracks().forEach(t=>t.stop());_gdStream=null;}}
 async function guardiaLinterna(){
