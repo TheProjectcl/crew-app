@@ -8014,6 +8014,29 @@ function guardiaRutDeTexto(txt){
   for(const c of cands){const r=fmtRut(c);if(rutValido(r))return r;}
   return "";
 }
+function guardiaFechaDeTexto(txt){
+  const m=String(txt||"").match(/mrz=([0-9A-Z<]{16,})/i);if(!m)return "";
+  const z=m[1].toUpperCase();const fn=z.slice(10,16),dv=z[16];
+  const val=c=>c==="<"?0:/[0-9]/.test(c)?+c:c.charCodeAt(0)-55;
+  const chk=t=>String([...t].reduce((s,c,i)=>s+val(c)*[7,3,1][i%3],0)%10);
+  if(!/^\d{6}$/.test(fn)||chk(fn)!==dv)return "";       // solo si el dígito verificador calza
+  const yy=+fn.slice(0,2),mm=+fn.slice(2,4),dd=+fn.slice(4,6),hoyYY=new Date().getFullYear()%100;
+  const y=(yy>hoyYY?1900:2000)+yy;if(mm<1||mm>12||dd<1||dd>31)return "";
+  return `${y}-${String(mm).padStart(2,"0")}-${String(dd).padStart(2,"0")}`;
+}
+// Nombre de la persona si está en Guestly (listas del evento, Close Friends, cumpleaños, Lista de Amigos o la Base de Datos importada)
+async function guardiaNombreDe(rut){
+  const k=rutClave(rut),nom=x=>`${x?.nombre||x?.name||""} ${x?.apellido||""}`.trim();
+  const fuentes=[D.cf_postulantes,D.bday_cumpleaneros,D.bday_invitados,D.amigos_inscritos,D.acc_entries];
+  for(const f of fuentes){const x=(f||[]).find(y=>y&&rutClave(y.rut||getRut?.(y))===k&&nom(y));if(x)return nom(x);}
+  try{
+    const v=[fmtRut(rut),fmtRut(rut).replace(/\./g,"")].map(x=>`"${x}"`).join(",");
+    const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+    const r=await sbGet("bd_importados",`rut=in.(${v})${prodId?`&productora_id=eq.${prodId}`:""}&nombre=not.is.null&limit=1`);
+    if(r[0])return nom(r[0]);
+  }catch(e){}
+  return "";
+}
 async function guardiaCargar(forzar){
   const evId=currentEvId;if(!evId)return;
   if(!forzar&&Date.now()-_gdCargado<60000)return;
@@ -8045,15 +8068,19 @@ function guardiaSonido(tipo){
     else {tono(520,0,0.18,"triangle");tono(390,0.22,0.28,"triangle");}           // sin entrada: dos tonos que bajan
   }catch(e){}
 }
-function guardiaMostrar(rut,{bloq,items}){
+function guardiaMostrar(rut,{bloq,items,fnac,nombreBD}){
   const el=$("gd-res");if(!el)return;
   const limpio=t=>String(t||"").replace(/^[^\p{L}\p{N}]+/u,"").trim();
-  const nombre=items.find(i=>i.nombre&&i.nombre!=="(sin nombre)")?.nombre||bloq?.nombre||"";
+  const nombre=items.find(i=>i.nombre&&i.nombre!=="(sin nombre)")?.nombre||bloq?.nombre||nombreBD||"";
+  let fnTxt="";
+  if(fnac){const [y,m,d]=fnac.split("-").map(Number);const h=new Date();let edad=h.getFullYear()-y;if(h.getMonth()+1<m||(h.getMonth()+1===m&&h.getDate()<d))edad--;
+    fnTxt=`Nacimiento: ${String(d).padStart(2,"0")}-${String(m).padStart(2,"0")}-${y} · ${edad} años${edad<18?` <span style="background:#fff;color:#b91c1c;border-radius:6px;padding:1px 7px;font-weight:800;margin-left:4px">MENOR DE EDAD</span>`:""}`;}
   const cab=(bg,fg,titulo,bajada)=>`<div style="background:${bg};color:${fg};border-radius:16px;padding:22px 18px;text-align:center">
       <div style="font-size:28px;font-weight:800;letter-spacing:.5px;line-height:1.15">${titulo}</div>
       ${bajada?`<div style="font-size:15px;margin-top:6px;font-weight:600;opacity:.92">${bajada}</div>`:""}
-      <div style="font-size:20px;font-weight:700;margin-top:14px">${escH(nombre)||"&nbsp;"}</div>
+      <div style="font-size:20px;font-weight:700;margin-top:14px">${nombre?escH(nombre):`<span style="font-size:14px;opacity:.85;font-weight:600">Nombre no registrado en Guestly</span>`}</div>
       <div style="font-size:15px;opacity:.85;font-family:'SF Mono',Menlo,monospace">${fmtRut(rut)}</div>
+      ${fnTxt?`<div style="font-size:14px;margin-top:6px;font-weight:600">${fnTxt}</div>`:""}
     </div>`;
   const titulo=it=>{const sub=limpio(it.sub);
     if(it.seg==="listas")return "Lista: "+sub;
@@ -8068,7 +8095,7 @@ function guardiaMostrar(rut,{bloq,items}){
       ${it.pulsera||it.entradas>1?`<div style="font-size:14px;color:var(--ink-2,#333);margin-top:3px">${it.pulsera?`Entrada: <b>${escH(it.pulsera)}</b>`:""}${it.entradas>1?`${it.pulsera?" · ":""}${it.entradas} entradas`:""}</div>`:""}
       ${ya?`<div style="font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 8px;margin-top:6px;display:inline-block">Ya ingresó con esta entrada</div>`:""}
     </div>`;}).join("");
-  window._gdActual={rut,nombre};
+  window._gdActual={rut,nombre,fnac};
   const btnBloq=`<button class="btn" style="width:100%;margin-top:14px;padding:12px;font-weight:700;color:#b91c1c;border-color:#fca5a5;background:#fff" onclick="guardiaBloquear()">Bloquear a esta persona</button>`;
   let html;
   if(bloq){
@@ -8097,6 +8124,8 @@ async function guardiaProcesar(texto){
     let r=guardiaBuscar(rut);
     // Antes de decir "no tiene entrada", revisa la información más reciente (pudo comprar o inscribirse recién)
     if(!r.bloq&&!r.items.length&&Date.now()-_gdCargado>15000){el.innerHTML=`<div style="text-align:center;padding:20px;color:var(--ink-4)">Revisando…</div>`;await guardiaCargar(true);r=guardiaBuscar(rut);}
+    r.fnac=guardiaFechaDeTexto(texto);
+    if(!r.items.some(i=>i.nombre&&i.nombre!=="(sin nombre)")&&!r.bloq?.nombre)r.nombreBD=await guardiaNombreDe(rut);
     guardiaMostrar(rut,r);
   }finally{_gdOcupado=false;}
 }
@@ -8131,7 +8160,7 @@ async function guardiaBloquearOk(){
   (D.lista_bloqueo=D.lista_bloqueo||[]).push(b);
   try{await log("add_bloqueo","bloqueo",b.id,`Bloqueado desde el escáner: ${nombre} ${b.rut}${ev?` (${ev.name})`:""} · ${motivo}`);}catch(e){}
   closeModal();toast("Persona bloqueada","success");
-  guardiaMostrar(a.rut,guardiaBuscar(a.rut));
+  guardiaMostrar(a.rut,{...guardiaBuscar(a.rut),fnac:a.fnac});
 }
 function guardiaDetener(){if(_gdTimer){clearInterval(_gdTimer);_gdTimer=null;}if(_gdStream){_gdStream.getTracks().forEach(t=>t.stop());_gdStream=null;}}
 async function guardiaLinterna(){
