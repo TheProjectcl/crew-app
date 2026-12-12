@@ -8119,7 +8119,18 @@ function guardiaMostrar(rut,{bloq,items,fnac,nombreBD}){
 async function guardiaProcesar(texto){
   const el=$("gd-res");if(!el||_gdOcupado)return;
   const rut=guardiaRutDeTexto(texto);
-  if(!rut){el.innerHTML=`<div style="border-radius:14px;padding:16px;background:#f1f5f9;text-align:center;font-weight:600">No pude leer el RUT. Escanea el QR de atrás del carnet o escribe el RUT.</div>`;return;}
+  if(!rut){
+    const doc=String(texto||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    if(doc.length>=5&&doc.length<=20&&!/^HTTP/.test(doc)){
+      await guardiaCargar(false);
+      let its=[];try{its=acrTotalItems().filter(it=>it.doc&&it.doc===doc);}catch(e){}
+      window._gdActual=null;
+      el.innerHTML=its.length?`<div style="background:#15803d;color:#fff;border-radius:16px;padding:22px 18px;text-align:center"><div style="font-size:28px;font-weight:800">TIENE ENTRADA</div><div style="font-size:20px;font-weight:700;margin-top:14px">${escH(its[0].nombre)}</div><div style="font-size:15px;opacity:.85">Documento ${escH(doc)} · Extranjero</div></div><div style="border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px"><b>Lista de Amigos</b></div>`
+        :`<div style="background:#f59e0b;color:#1a1a1a;border-radius:16px;padding:22px 18px;text-align:center"><div style="font-size:28px;font-weight:800">NO TIENE ENTRADA</div><div style="font-size:15px;margin-top:6px;font-weight:600">No está en ninguna lista con el documento ${escH(doc)}.</div></div>`;
+      guardiaSonido(its.length?"ok":"no");return;
+    }
+    el.innerHTML=`<div style="border-radius:14px;padding:16px;background:#f1f5f9;text-align:center;font-weight:600">No pude leer el RUT. Escanea el QR de atrás del carnet o escribe el RUT o el pasaporte.</div>`;return;
+  }
   if(_gdUlt.r===rut&&Date.now()-_gdUlt.at<4000)return;
   _gdUlt={r:rut,at:Date.now()};_gdOcupado=true;
   try{
@@ -14650,9 +14661,17 @@ async function mostrarAmigos(evId){
       <select class="pb-in" id="am-fm" style="flex:1.6"><option value="">Mes</option>${["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m,i)=>`<option value="${String(i+1).padStart(2,"0")}">${m}</option>`).join("")}</select>
       <select class="pb-in" id="am-fy"><option value="">Año</option>${Array.from({length:60},(_,i)=>{const y=new Date().getFullYear()-18-i;return `<option value="${y}">${y}</option>`;}).join("")}</select>
     </div>
-    <div><label class="pb-lbl">RUT <span>*</span></label><input class="pb-in" id="am-rut" placeholder="12.345.678-9" maxlength="12"></div>
+    <div id="am-blq-rut"><label class="pb-lbl">RUT <span>*</span></label><input class="pb-in" id="am-rut" placeholder="12.345.678-9" maxlength="12"></div>
+    <div id="am-blq-ext" style="display:none">
+      <div class="pb-row">
+        <div><label class="pb-lbl">Pasaporte o documento <span>*</span></label><input class="pb-in" id="am-doc" placeholder="N° de documento" autocapitalize="characters" maxlength="20"></div>
+        <div><label class="pb-lbl">País <span>*</span></label><input class="pb-in" id="am-pais" placeholder="Ej: Argentina" maxlength="40"></div>
+      </div>
+      <div style="font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.5">Como no tienes RUT chileno, tu inscripción queda como <b style="color:#fbbf24">solicitud</b> y la productora debe aprobarla. Te avisaremos por correo.</div>
+    </div>
+    <label class="pb-chk" style="margin-top:8px"><input type="checkbox" id="am-ext" onchange="window._amExt(this.checked)"><span><strong>Soy extranjero</strong> (no tengo RUT chileno)</span></label>
     <div><label class="pb-lbl">WhatsApp <span>*</span></label>
-    <div style="display:flex"><span style="background:#222;border:1px solid #333;border-right:none;border-radius:10px 0 0 10px;padding:12px 12px;font-size:14px;color:#aaa;font-weight:600">+569</span><input class="pb-in" id="am-wtsp" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 10px 10px 0"></div></div>
+    <div style="display:flex"><span id="am-wa-pre" style="background:#222;border:1px solid #333;border-right:none;border-radius:10px 0 0 10px;padding:12px 12px;font-size:14px;color:#aaa;font-weight:600">+569</span><input class="pb-in" id="am-wtsp" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 10px 10px 0"></div></div>
     <div><label class="pb-lbl">Correo <span>*</span></label><input class="pb-in" id="am-email" type="email" placeholder="tu@correo.cl" autocapitalize="off"></div>
     <label class="pb-lbl">Instagram <span style="color:#666;font-weight:400">(opcional)</span></label><input class="pb-in" id="am-ig" placeholder="@tuinstagram" autocapitalize="off">
     ${cfg.instagram?`<div class="am-ben" style="margin-top:16px">
@@ -14665,10 +14684,17 @@ async function mostrarAmigos(evId){
     <div id="am-msg" class="pb-err" style="text-align:center;margin-top:10px"></div>
     <div class="pb-foot" style="display:flex;align-items:center;justify-content:center;gap:8px">POWERED BY ${glLogo("neg",14,"display:inline-block;vertical-align:middle")}</div>`);
   const mark=(id,msg)=>{const el=document.getElementById(id);if(!el)return;el.classList.add("err");if(msg){const e=document.createElement("div");e.className="pb-err auto";e.textContent=msg;(id==="am-wtsp"?el.parentElement.parentElement:el.parentElement).appendChild(e);}};
+  window._amExt=on=>{
+    document.getElementById("am-blq-rut").style.display=on?"none":"";
+    document.getElementById("am-blq-ext").style.display=on?"":"none";
+    const pre=document.getElementById("am-wa-pre"),w=document.getElementById("am-wtsp");
+    pre.textContent=on?"+":"+569";if(w){w.placeholder=on?"Código de país y número":"12345678";if(on)w.removeAttribute("maxlength");else w.setAttribute("maxlength","8");}
+  };
   window._amEnviar=async()=>{
     document.querySelectorAll(".pb-err.auto").forEach(e=>e.remove());document.querySelectorAll(".pb-in.err").forEach(e=>e.classList.remove("err"));
     const g=id=>(document.getElementById(id)?.value||"").trim();
     const nombre=g("am-nom"),apellido=g("am-ape"),rut=g("am-rut"),wtsp=g("am-wtsp").replace(/\D/g,""),email=g("am-email").toLowerCase(),ig=normIG(g("am-ig"));
+    const ext=!!document.getElementById("am-ext")?.checked,doc=g("am-doc").toUpperCase().replace(/[^A-Z0-9]/g,""),pais=g("am-pais");
     const fd=g("am-fd"),fm=g("am-fm"),fy=g("am-fy");const fnac=fd&&fm&&fy?`${fy}-${fm}-${fd}`:"";
     const msg=t=>{document.getElementById("am-msg").textContent=t;};msg("");
     const gen=generoPorNombre(nombre); // el género lo decide el sistema según el nombre (la persona no lo elige); si no es claro queda por definir
@@ -14678,14 +14704,36 @@ async function mostrarAmigos(evId){
     if(!fnac){mark("am-fy","Completa tu fecha de nacimiento");errs++;}
     else if(isNaN(new Date(fnac+"T12:00:00"))||new Date(fnac+"T12:00:00").getDate()!==Number(fd)){mark("am-fy","Esa fecha no existe");errs++;}
     else if(edadDesde(fnac)<18){mark("am-fy","Debes ser mayor de 18 años");errs++;}
-    if(!rut){mark("am-rut","Falta tu RUT");errs++;}else if(!rutValido(rut)){mark("am-rut","RUT inválido, revísalo");errs++;}
-    if(wtsp.length!==8){mark("am-wtsp","Deben ser 8 dígitos");errs++;}
+    if(ext){
+      if(doc.length<5){mark("am-doc","Escribe tu número de documento");errs++;}
+      if(!pais){mark("am-pais","¿De qué país eres?");errs++;}
+      if(wtsp.length<8||wtsp.length>15){mark("am-wtsp","Escribe el código de país y tu número");errs++;}
+    }else{
+      if(!rut){mark("am-rut","Falta tu RUT");errs++;}else if(!rutValido(rut)){mark("am-rut","RUT inválido, revísalo");errs++;}
+      if(wtsp.length!==8){mark("am-wtsp","Deben ser 8 dígitos");errs++;}
+    }
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){mark("am-email","Correo inválido");errs++;}
     if(cfg.instagram&&!document.getElementById("am-sigue")?.checked){msg(`Para inscribirte tienes que seguir a @${cfg.instagram} en Instagram y marcar la casilla`);errs++;}
     else if(!document.getElementById("am-mayor").checked){msg("Debes confirmar que eres mayor de 18 y aceptar el uso de tus datos");errs++;}
     if(errs){const first=document.querySelector(".pb-in.err");if(first)first.scrollIntoView({behavior:"smooth",block:"center"});return;}
     const btn=document.getElementById("am-btn");btn.disabled=true;btn.textContent="Enviando…";
     const rutN=rut.replace(/[.\-\s]/g,"").toUpperCase();
+    const solicitud=(titulo,ya)=>show(`<div class="pb-ok"><div class="ic">${ya?"🙌":"📨"}</div><h2>${titulo}</h2>
+      <p>${escH(nombre)}, tu solicitud para la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> quedó registrada.</p>
+      <p style="margin-top:10px">La productora la revisará y te avisaremos por correo a <strong style="color:#fff">${escH(email)}</strong> cuando esté aprobada.</p></div>`);
+    if(ext){
+      try{
+        const prev=(await sbGet("amigos_inscritos",`evento_id=eq.${ev.id}&documento=eq.${encodeURIComponent(doc)}&select=id,estado`))[0];
+        if(prev)return prev.estado==="pendiente"?solicitud("Tu solicitud ya está en revisión",true):prev.estado==="rechazado"?solicitud("Tu solicitud ya fue revisada",true):show(`<div class="pb-ok"><div class="ic">🙌</div><h2>¡Ya estabas inscrito!</h2><p>Estás en la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong>.</p></div>`);
+        const rowE={id:uid(),evento_id:ev.id,productora_id:ev.productora_id||null,nombre,apellido,rut:null,extranjero:true,documento:doc,pais,estado:"pendiente",email,whatsapp:"+"+wtsp,instagram:ig||null,fecha_nacimiento:fnac,genero:gen||null,created_at:new Date().toISOString(),...(cfg.instagram?{sigue_instagram:true}:{})};
+        await sbPost("amigos_inscritos",[rowE]);
+        solicitud("¡Solicitud enviada!",false);
+      }catch(e){
+        btn.disabled=false;btn.textContent="Inscribirme";
+        msg(/documento|extranjero|estado|pais/.test(e.message||"")?"La inscripción de extranjeros aún no está habilitada. Intenta más tarde.":"No se pudo enviar: "+(e.message||"intenta de nuevo"));
+      }
+      return;
+    }
     const listo=(titulo,yaEstaba)=>{const b=gen?amigosBen(cfg,gen):{ok:false};show(`<div class="pb-ok"><div class="ic">${yaEstaba?"🙌":"🎉"}</div><h2>${titulo}</h2>
       <p>${escH(nombre)}, estás en la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong>.</p>
       ${b.ok?`<div class="am-ben" style="text-align:left"><div><span>Tu beneficio</span><b>${b.txt}</b></div></div>`:benHtml}
@@ -14750,11 +14798,13 @@ function _amIgSugerido(ev){
 function amigosRender(){
   const mc=$("main-content");const ev=(D.eventos||[]).find(e=>e.id===currentEvId);if(!ev||!mc)return;
   const cfg=D.amigos_cfg?.[ev.id]||null;
-  const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===ev.id);
+  const todosIns=(D.amigos_inscritos||[]).filter(i=>i.evento_id===ev.id);
+  const sols=todosIns.filter(i=>i.estado==="pendiente"),rech=todosIns.filter(i=>i.estado==="rechazado");
+  const ins=todosIns.filter(amigosEnLista);
   const link=amigosLink(ev.id);
   const h=ins.filter(i=>i.genero==="m"),m=ins.filter(i=>i.genero==="f"),dentro=ins.filter(i=>i.llego);
   const nq=acrNorm(_amQ);
-  const vis=ins.filter(i=>_amGenF==="todos"||i.genero===_amGenF).filter(i=>!nq||[`${i.nombre} ${i.apellido}`,i.rut,i.email,i.instagram,i.whatsapp].some(v=>acrNorm(v||"").includes(nq)));
+  const vis=ins.filter(i=>_amGenF==="todos"||i.genero===_amGenF).filter(i=>!nq||[`${i.nombre} ${i.apellido}`,i.rut,i.documento,i.email,i.instagram,i.whatsapp].some(v=>acrNorm(v||"").includes(nq)));
   const v=(k,d="")=>cfg&&cfg[k]!==null&&cfg[k]!==undefined?cfg[k]:d;
   const fila=(g,lbl)=>{const k=g==="f"?"mujer":"hombre";return `<div style="display:grid;grid-template-columns:90px 190px 210px auto;gap:14px;align-items:end;margin-bottom:10px;justify-content:start">
       <div style="font-weight:700;padding-bottom:9px">${lbl}</div>
@@ -14764,6 +14814,18 @@ function amigosRender(){
     </div>`;};
   mc.innerHTML=`
     <div class="page-title">Lista de Amigos <span style="font-size:14px;color:var(--ink-4);font-weight:500">· ${escH(ev.name)}</span></div>
+    ${sols.length?`<div class="card" style="margin-bottom:14px;border-left:4px solid #f59e0b">
+      <div class="sec-header"><div class="sec-title">Solicitudes de extranjeros — ${sols.length}</div><div style="font-size:12px;color:var(--ink-4)">Sin RUT chileno: entran a la lista solo si las apruebas</div></div>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Nombre</th><th>Documento</th><th>País</th><th>Nacimiento</th><th>WhatsApp</th><th>Instagram</th><th>Enviada</th><th></th></tr></thead><tbody>
+      ${sols.map(i=>`<tr>
+        <td><strong>${escH(i.nombre)} ${escH(i.apellido||"")}</strong><br><span style="font-size:11px;color:var(--ink-4)">${escH(i.email||"")}</span></td>
+        <td style="font-family:monospace;font-size:12px">${escH(i.documento||"")}</td><td>${escH(i.pais||"")}</td>
+        <td style="font-size:12px">${i.fecha_nacimiento?i.fecha_nacimiento.split("-").reverse().join("-")+` · ${edadDesde(i.fecha_nacimiento)} años`:"—"}</td>
+        <td style="font-size:12px">${escH(i.whatsapp||"")}</td>
+        <td>${i.instagram?`<a href="https://instagram.com/${encodeURIComponent(i.instagram)}" target="_blank" rel="noopener">@${escH(i.instagram)}</a>`:"—"}</td>
+        <td style="font-size:12px;color:var(--ink-4)">${i.created_at?new Date(i.created_at).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}):""}</td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn btn-success" style="font-size:11px;padding:4px 10px" onclick="amigosResolver('${i.id}','aprobado')">Aprobar</button> <button class="btn" style="font-size:11px;padding:4px 10px;color:#b91c1c;border-color:#fca5a5" onclick="amigosResolver('${i.id}','rechazado')">Rechazar</button></td>
+      </tr>`).join("")}</tbody></table></div></div>`:""}
     <div class="card" style="margin-bottom:14px">
       <div class="sec-header"><div class="sec-title">Beneficio de este evento</div>
         <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="am-activo" ${!cfg||cfg.activo!==false?"checked":""}> Inscripciones abiertas</label></div>
@@ -14785,7 +14847,7 @@ function amigosRender(){
       :`<div style="font-size:13px;color:var(--ink-4)">Guarda el beneficio para activar el link.</div>`}
     </div>
     <div class="card">
-      <div class="sec-header"><div class="sec-title">Inscritos — ${ins.length}</div>
+      <div class="sec-header"><div class="sec-title">Inscritos — ${ins.length}${rech.length?` <span style="font-size:12px;color:var(--ink-4);font-weight:500">· ${rech.length} solicitud${rech.length!==1?"es":""} rechazada${rech.length!==1?"s":""}</span>`:""}</div>
         <div style="font-size:12px;color:var(--ink-4)">♂ ${h.length} · ♀ ${m.length} · <span style="color:#166534;font-weight:600">${dentro.length} ingresaron</span></div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <input class="form-input" id="am-q" style="flex:1;min-width:200px;margin:0" placeholder="🔍 Nombre, RUT, correo, Instagram…" value="${escH(_amQ)}" oninput="_amQ=this.value;amigosRender();const i=$('am-q');i.focus();i.setSelectionRange(i.value.length,i.value.length)">
@@ -14796,7 +14858,7 @@ function amigosRender(){
         <thead><tr><th>Nombre</th><th>RUT</th><th>Género</th><th>WhatsApp</th><th>Instagram</th><th>Inscrito</th><th>Estado</th><th></th></tr></thead>
         <tbody>${vis.map(i=>{const wa=String(i.whatsapp||"").replace(/\D/g,"");return `<tr>
           <td><strong>${escH(i.nombre)} ${escH(i.apellido||"")}</strong><br><span style="font-size:11px;color:var(--ink-4)">${escH(i.email||"")}</span></td>
-          <td style="font-size:12px">${escH(fmtRut(i.rut||""))}</td>
+          <td style="font-size:12px">${i.extranjero?`${escH(i.documento||"")}<div style="font-size:10px;color:#0f766e;font-weight:700">Extranjero${i.pais?" · "+escH(i.pais):""}</div>`:escH(fmtRut(i.rut||""))}</td>
           <td>${i.genero==="m"?"♂ Hombre":i.genero==="f"?"♀ Mujer":`<span style="font-size:11px;color:#9a3412;font-weight:600">Por definir</span><div style="display:flex;gap:4px;margin-top:3px"><button class="btn" style="font-size:10px;padding:2px 6px" onclick="amigosFijarGenero('${i.id}','m')">♂ H</button><button class="btn" style="font-size:10px;padding:2px 6px" onclick="amigosFijarGenero('${i.id}','f')">♀ M</button></div>`}</td>
           <td>${wa?`<a href="https://wa.me/${wa}" target="_blank" rel="noopener" style="color:#128C4B;font-weight:600">${escH(i.whatsapp)}</a>`:"—"}</td>
           <td>${i.instagram?`<a href="https://instagram.com/${encodeURIComponent(i.instagram)}" target="_blank" rel="noopener">@${escH(i.instagram)}</a>`:"—"}</td>
@@ -14841,12 +14903,33 @@ window.amigosQuitarOk=async i=>{
   try{await sbDelete("amigos_inscritos",`id=eq.${i}`);D.amigos_inscritos=(D.amigos_inscritos||[]).filter(a=>a.id!==i);toast("Quitado de la lista","ok");amigosRender();}
   catch(e){toast("No se pudo quitar: "+e.message,"error");}
 };
+// Inscrito que cuenta en la lista (los antiguos no tienen estado = aprobados)
+function amigosEnLista(i){return !i.estado||i.estado==="aprobado";}
+window.amigosResolver=async(id,estado)=>{
+  const x=(D.amigos_inscritos||[]).find(a=>a.id===id);if(!x)return;
+  if(estado==="rechazado"&&!confirm(`¿Rechazar la solicitud de ${x.nombre} ${x.apellido||""}?`))return;
+  try{await sbPatch("amigos_inscritos",`id=eq.${id}`,{estado});}catch(e){return toast("No se pudo guardar: "+e.message,"error");}
+  x.estado=estado;
+  try{await log(estado==="aprobado"?"amigos_aprobar":"amigos_rechazar","amigos_inscritos",id,`Lista de Amigos · extranjero ${estado}: ${x.nombre} ${x.apellido||""} (${x.documento||""})`);}catch(e){}
+  if(estado==="aprobado"&&x.email){
+    const ev=(D.eventos||[]).find(e=>e.id===x.evento_id),cfg=D.amigos_cfg?.[x.evento_id],prod=(D.productoras||[]).find(p=>p.id===ev?.productora_id);
+    const b=x.genero?amigosBen(cfg,x.genero):{ok:false};
+    sendEmail(x.email,`Estás en la Lista de Amigos · ${ev?.name||""}`,`<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;line-height:1.6;max-width:520px">
+      <p style="font-size:18px;font-weight:bold;margin:0 0 10px">¡Hola ${escH(x.nombre)}!</p>
+      <p>Tu solicitud fue <b>aprobada</b>: quedaste en la <b>Lista de Amigos</b> de <b>${escH(ev?.name||"")}</b>.</p>
+      ${b.ok?`<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px"><b>Tu beneficio:</b> ${b.txt}</p>`:""}
+      ${cfg?.nota?`<p style="color:#555">${escH(cfg.nota)}</p>`:""}
+      <p>En la puerta di que vienes en la Lista de Amigos y muestra tu pasaporte o documento de identidad.</p>
+      <p style="color:#888;font-size:12px">${escH(prod?.nombre||"")} · Guestly</p></div>`).catch(()=>{});
+  }
+  toast(estado==="aprobado"?"Aprobado: ya está en la Lista de Amigos":"Solicitud rechazada",estado==="aprobado"?"success":"warn");amigosRender();
+};
 window.amigosExportar=()=>{
   if(!puedeDescargar())return bloquearDescarga();
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);
-  const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId);
+  const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId&&amigosEnLista(i));
   const q=s=>`"${String(s??"").replace(/"/g,'""')}"`;
-  const rows=[["Nombre","Apellido","RUT","Género","Fecha nacimiento","WhatsApp","Correo","Instagram","Inscrito","Ingresó","Cobro"]].concat(ins.map(i=>[i.nombre,i.apellido,fmtRut(i.rut||""),AMIGOS_GEN[i.genero]||"",i.fecha_nacimiento||"",i.whatsapp,i.email,i.instagram?"@"+i.instagram:"",i.created_at?new Date(i.created_at).toLocaleString("es-CL",{hour12:false}):"",i.llego?new Date(i.llego_at).toLocaleString("es-CL",{hour12:false}):"",i.cobro||""]));
+  const rows=[["Nombre","Apellido","RUT","Género","Fecha nacimiento","WhatsApp","Correo","Instagram","Inscrito","Ingresó","Cobro"]].concat(ins.map(i=>[i.nombre,i.apellido,i.extranjero?`${i.documento||""} (${i.pais||"extranjero"})`:fmtRut(i.rut||""),AMIGOS_GEN[i.genero]||"",i.fecha_nacimiento||"",i.whatsapp,i.email,i.instagram?"@"+i.instagram:"",i.created_at?new Date(i.created_at).toLocaleString("es-CL",{hour12:false}):"",i.llego?new Date(i.llego_at).toLocaleString("es-CL",{hour12:false}):"",i.cobro||""]));
   const blob=new Blob(["﻿"+rows.map(r=>r.map(q).join(";")).join("\n")],{type:"text/csv;charset=utf-8"});
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`lista-amigos-${(ev?.name||"evento").replace(/[^\w]+/g,"-").toLowerCase()}.csv`;a.click();
 };
@@ -14883,10 +14966,10 @@ async function amigosAnular(id){
 // Filas para la Acreditación total
 function amigosItemsPuerta(R){
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);const cfg=D.amigos_cfg?.[currentEvId];
-  return (D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId).map(i=>{
+  return (D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId&&amigosEnLista(i)).map(i=>{
     const r=i.genero?amigosEvaluar(ev,cfg,i.genero):null;
     const hM=amigosEvaluar(ev,cfg,"m"),hF=amigosEvaluar(ev,cfg,"f");
-    return {seg:"amigos",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:fmtRut(i.rut||""),sub:`🤝 Lista de Amigos · ${AMIGOS_GEN[i.genero]||"—"}`,subColor:"#0f766e",origen:"Lista de Amigos",origenColor:"#0f766e",
+    return {seg:"amigos",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.extranjero?(i.documento||""):fmtRut(i.rut||""),doc:i.documento||"",sub:`🤝 Lista de Amigos · ${AMIGOS_GEN[i.genero]||"—"}${i.extranjero?` · Extranjero${i.pais?" ("+i.pais+")":""}`:""}`,subColor:"#0f766e",origen:"Lista de Amigos",origenColor:"#0f766e",
       pulsera:"",entradas:1,usadas:i.llego?1:0,
       estado:i.llego?badge("✓ Ingresó "+fmtT(i.llego_at),"green"):r?r.chip:`<span style="font-size:11px;color:#9a3412;font-weight:600">Género por definir</span><div style="font-size:11px;color:#555">♂ ${hM.cobro} · ♀ ${hF.cobro}</div>`,extra:i.llego&&i.cobro?`<div style="font-size:11px;color:#666;margin-top:2px">${escH(i.cobro)}</div>`:"",
       acciones:!i.llego?(i.genero?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="amigosCheckin('${i.id}').then(()=>${R})">✓ Ingresar</button>`
