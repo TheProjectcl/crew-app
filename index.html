@@ -771,6 +771,7 @@ const ROLE_META = {
   vip_staff:  {label:"Validador VIP",   badge:"purple", icon:""},
   cashier:    {label:"Caja",            badge:"amber",  icon:""},
   colaborador:{label:"Colaborador",     badge:"teal",   icon:""},
+  guardia:    {label:"Guardia",         badge:"gray",   icon:""},
   ambassador_chief:{label:"Jefe Embajadores",badge:"green",icon:""},
   embajador:  {label:"Embajador",       badge:"green",  icon:""},
   comprador:  {label:"Comprador de mesa", badge:"blue",  icon:""},
@@ -1606,7 +1607,7 @@ async function finalizarLogin(usuario,email,pass,esRestauracion){
     if(window._crearPassTrasLogin){window._crearPassTrasLogin=false;setTimeout(()=>mostrarCambioPassObligatorio("recuperar"),600);}
     else if(CU.must_change_pass&&!window._loginPorCodigo)setTimeout(()=>mostrarCambioPassObligatorio(),600);
     if(["superadmin","owner","coordinator","colaborador"].includes(role)) initAdminApp();
-    else if(["door_chief","door_staff","vip_staff","cashier"].includes(role)) initMobApp();
+    else if(["door_chief","door_staff","vip_staff","cashier","guardia"].includes(role)) initMobApp();
     else if(role==="ambassador_chief") initJefeApp();
     else if(role==="embajador") initEmbApp();
     else if(role==="comprador") initCompradorApp();
@@ -1951,6 +1952,7 @@ function buildSidebar(){
     allSections.push({label:"Operación",items:[
       {v:"dashboard",icon:"dashboard",label:"Dashboard"},
       {v:"puerta",icon:"id-card",label:"Acreditación"},
+      {v:"guardia",icon:"ban",label:"Escáner guardias"},
       {v:"aforo",icon:"chart",label:"Aforo"},
     ]});
     allSections.push({label:"Ventas y listas",items:[
@@ -2021,7 +2023,7 @@ function buildSidebar(){
 
 // ── Navegación en dos niveles ──
 // Vistas que trabajan sobre UN evento: solo se abren dentro de un evento
-const EV_VIEWS=new Set(["amigos","dashboard","puerta","aforo","vip","listas","staff-list","tareas","cf-postulantes","cf-ordenes","cf-planilla","cf-config","cf-conciliacion","bday-cumpleaneros","bday-beneficios","conciliacion"]);
+const EV_VIEWS=new Set(["guardia","amigos","dashboard","puerta","aforo","vip","listas","staff-list","tareas","cf-postulantes","cf-ordenes","cf-planilla","cf-config","cf-conciliacion","bday-cumpleaneros","bday-beneficios","conciliacion"]);
 // Un evento "terminó" si está cerrado/archivado/cancelado o ya pasó su hora de término (los borradores NO han terminado)
 function eventoTermino(ev){
   if(!ev)return true;
@@ -7551,7 +7553,7 @@ const USR_GRUPOS={
   equipo:[
     {t:"Administración",roles:["superadmin","owner","coordinator"]},
     {t:"Colaboradores (eventos puntuales)",roles:["colaborador"]},
-    {t:"Puerta, VIP y caja",roles:["door_chief","door_staff","vip_staff","cashier"]},
+    {t:"Puerta, VIP y caja",roles:["door_chief","door_staff","vip_staff","cashier","guardia"]},
     {t:"Embajadores",roles:["ambassador_chief","embajador"]},
   ],
   clientes:[
@@ -7617,7 +7619,7 @@ VIEWS.usuarios=()=>{
 // jefe de embajadores desde su panel (flujos con rol fijo); y NADIE
 // puede cambiarse su propio rol. Estas reglas viven en rolAsignable()
 // y se revalidan al guardar, no solo al pintar el formulario.
-const ROLES_STAFF=["door_chief","door_staff","vip_staff","cashier"];
+const ROLES_STAFF=["door_chief","door_staff","vip_staff","cashier","guardia"];
 function rolAsignable(rol){
   if(rol==="superadmin")return false;                                   // jamás desde la app
   if(CU?.role==="superadmin")return true;                               // superadmin asigna el resto
@@ -7957,6 +7959,7 @@ function initMobApp(){
   updateMobAforo();buildMobNav();
   if(CU.role==="vip_staff")mobView("vip-mob");
   else if(CU.role==="cashier")mobView("caja");
+  else if(CU.role==="guardia")mobView("guardia");
   else mobView("checkin");
   actualizarCampanitas();
 }
@@ -7977,6 +7980,7 @@ function buildMobNav(){
     if(role==="door_chief")items.push({id:"add-mob",icon:"➕",label:"Agregar",v:"add-mob"});
   }else if(role==="vip_staff"){items=[{id:"vip-mob",icon:"💎",label:"Mesas",v:"vip-mob"},{id:"recientes",icon:"⏱",label:"Recientes",v:"recientes"}];}
   else if(role==="cashier"){items=[{id:"caja",icon:"💰",label:"Caja",v:"caja"}];}
+  else if(role==="guardia"){items=[{id:"guardia",icon:"🪪",label:"Escáner",v:"guardia"}];}
   el.innerHTML=items.map(i=>`<div class="mnav-item" id="mn-${i.id}" onclick="mobView('${i.v}')"><div class="mni">${i.icon}</div>${i.label}</div>`).join("");
   if(items.length)$("mn-"+items[0].id)?.classList.add("active");
 }
@@ -7993,6 +7997,138 @@ function mobView(v){
   else if(v==="add-mob")renderMobAdd(mc);
   else if(v==="vip-mob")renderMobVIP(mc);
   else if(v==="caja")renderMobCaja(mc);
+  else if(v==="guardia")renderGuardia(mc);
+}
+// ── Escáner de guardias: lee el QR del carnet y dice si la persona está bloqueada, en qué lista está o qué entrada tiene.
+// Solo consulta: NO valida el ingreso ni descuenta entradas.
+let _gdStream=null,_gdTimer=null,_gdCargado=0,_gdUlt={r:"",at:0},_gdOcupado=false;
+VIEWS["guardia"]=()=>{const mc=$("main-content");mc.innerHTML=`<div class="page-title">Escáner de guardias</div><div style="max-width:520px" id="gd-host"></div>`;renderGuardia($("gd-host"));};
+function guardiaRutDeTexto(txt){
+  txt=String(txt||"");
+  let m=txt.match(/RUN=([0-9.]{7,11})-?([0-9kK])/i);
+  if(m){const r=fmtRut(m[1].replace(/\./g,"")+"-"+m[2]);if(rutValido(r))return r;}
+  // Carnet antiguo (código de barras) o RUT escrito a mano / con pistola
+  const cands=[...txt.matchAll(/(\d{1,2}\.?\d{3}\.?\d{3})\s*-?\s*([0-9kK])(?![0-9])/g)].map(x=>x[1].replace(/\./g,"")+"-"+x[2]);
+  for(const d of txt.match(/\d{8,9}/g)||[])cands.push(d.slice(0,-1)+"-"+d.slice(-1));
+  for(const c of cands){const r=fmtRut(c);if(rutValido(r))return r;}
+  return "";
+}
+async function guardiaCargar(forzar){
+  const evId=currentEvId;if(!evId)return;
+  if(!forzar&&Date.now()-_gdCargado<60000)return;
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  const tareas=[
+    sbGet("acc_entries",`event_id=eq.${evId}`).then(r=>{D.acc_entries=(D.acc_entries||[]).filter(e=>e.event_id!==evId).concat(r);}),
+    sbGet("vip_tables",`event_id=eq.${evId}`).then(r=>{D.vip_tables=(D.vip_tables||[]).filter(e=>e.event_id!==evId).concat(r);}),
+    sbGet("lista_bloqueo",prodId?`productora_id=eq.${prodId}`:"").then(r=>{D.lista_bloqueo=r;}),
+    loadCF(prodId),loadBday(prodId),amigosCargarEvento(evId)
+  ].map(x=>Promise.resolve(x).catch(()=>{}));
+  await Promise.all(tareas);_gdCargado=Date.now();
+}
+function guardiaBuscar(rut){
+  const k=rutClave(rut);
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  const bloq=chequearBloqueo("",rut,prodId);
+  let items=[];try{items=acrTotalItems().filter(it=>it.rut&&rutClave(it.rut)===k);}catch(e){}
+  return {bloq,items};
+}
+function guardiaMostrar(rut,{bloq,items}){
+  const el=$("gd-res");if(!el)return;
+  const limpio=t=>String(t||"").replace(/^[^\p{L}\p{N}]+/u,"").trim();
+  const nombre=items.find(i=>i.nombre&&i.nombre!=="(sin nombre)")?.nombre||bloq?.nombre||"";
+  const cab=(bg,fg,titulo,bajada)=>`<div style="background:${bg};color:${fg};border-radius:16px;padding:22px 18px;text-align:center">
+      <div style="font-size:28px;font-weight:800;letter-spacing:.5px;line-height:1.15">${titulo}</div>
+      ${bajada?`<div style="font-size:15px;margin-top:6px;font-weight:600;opacity:.92">${bajada}</div>`:""}
+      <div style="font-size:20px;font-weight:700;margin-top:14px">${escH(nombre)||"&nbsp;"}</div>
+      <div style="font-size:15px;opacity:.85;font-family:'SF Mono',Menlo,monospace">${fmtRut(rut)}</div>
+    </div>`;
+  const titulo=it=>{const sub=limpio(it.sub);
+    if(it.seg==="listas")return "Lista: "+sub;
+    if(it.seg==="staff")return "Staff: "+sub;
+    if(it.seg==="cf")return "Close Friends";
+    if(it.seg==="amigos")return "Lista de Amigos";
+    return sub||limpio(it.origen);};
+  const lista=items.map(it=>{
+    const ya=it.entradas>0&&it.usadas>=it.entradas;
+    return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px;background:var(--surface,#fff)">
+      <div style="font-size:16px;font-weight:700">${escH(titulo(it))}</div>
+      ${it.pulsera||it.entradas>1?`<div style="font-size:14px;color:var(--ink-2,#333);margin-top:3px">${it.pulsera?`Entrada: <b>${escH(it.pulsera)}</b>`:""}${it.entradas>1?`${it.pulsera?" · ":""}${it.entradas} entradas`:""}</div>`:""}
+      ${ya?`<div style="font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 8px;margin-top:6px;display:inline-block">Ya ingresó con esta entrada</div>`:""}
+    </div>`;}).join("");
+  let html;
+  if(bloq){
+    html=cab("#b91c1c","#fff","NO PUEDE ENTRAR","Está en la lista de bloqueo");
+    if(items.length)html+=`<div style="font-size:12px;color:var(--ink-4);margin-top:10px">Aunque aparece en:</div>${lista}`;
+    try{navigator.vibrate&&navigator.vibrate([200,100,200,100,200]);}catch(e){}
+  }else if(items.length){
+    html=cab("#15803d","#fff","TIENE ENTRADA",items.length>1?`Aparece en ${items.length} listas`:"")+lista;
+    try{navigator.vibrate&&navigator.vibrate(120);}catch(e){}
+  }else{
+    html=cab("#f59e0b","#1a1a1a","NO TIENE ENTRADA","No está en ninguna lista. Debe comprar su entrada.");
+    try{navigator.vibrate&&navigator.vibrate([120,80,120]);}catch(e){}
+  }
+  el.innerHTML=html;
+}
+async function guardiaProcesar(texto){
+  const el=$("gd-res");if(!el||_gdOcupado)return;
+  const rut=guardiaRutDeTexto(texto);
+  if(!rut){el.innerHTML=`<div style="border-radius:14px;padding:16px;background:#f1f5f9;text-align:center;font-weight:600">No pude leer el RUT. Escanea el QR de atrás del carnet o escribe el RUT.</div>`;return;}
+  if(_gdUlt.r===rut&&Date.now()-_gdUlt.at<4000)return;
+  _gdUlt={r:rut,at:Date.now()};_gdOcupado=true;
+  try{
+    await guardiaCargar(false);
+    let r=guardiaBuscar(rut);
+    // Antes de decir "no tiene entrada", revisa la información más reciente (pudo comprar o inscribirse recién)
+    if(!r.bloq&&!r.items.length&&Date.now()-_gdCargado>15000){el.innerHTML=`<div style="text-align:center;padding:20px;color:var(--ink-4)">Revisando…</div>`;await guardiaCargar(true);r=guardiaBuscar(rut);}
+    guardiaMostrar(rut,r);
+  }finally{_gdOcupado=false;}
+}
+function guardiaDetener(){if(_gdTimer){clearInterval(_gdTimer);_gdTimer=null;}if(_gdStream){_gdStream.getTracks().forEach(t=>t.stop());_gdStream=null;}}
+async function guardiaLinterna(){
+  const t=_gdStream?.getVideoTracks?.()[0];if(!t)return;
+  const caps=t.getCapabilities?.()||{};if(!caps.torch)return toast("Este celular no permite prender la linterna desde el navegador","warn");
+  window._gdTorch=!window._gdTorch;try{await t.applyConstraints({advanced:[{torch:window._gdTorch}]});}catch(e){}
+}
+function renderGuardia(mc){
+  guardiaDetener();
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  if(!currentEvId||!D.eventos.find(e=>e.id===currentEvId)){const op=D.eventos.filter(e=>(!prodId||e.productora_id===prodId)&&esEventoOperativo(e)).sort((a,b)=>(a.date||"").localeCompare(b.date||""));currentEvId=op[0]?.id||null;}
+  const ev=D.eventos.find(e=>e.id===currentEvId);
+  if(!ev){mc.innerHTML=`<div style="padding:30px;text-align:center;color:var(--ink-4)">No hay un evento activo.</div>`;return;}
+  mc.innerHTML=`<div style="padding:4px 2px">
+    <div style="font-size:12px;color:var(--ink-4);text-transform:uppercase;letter-spacing:1px;font-weight:700">Escáner de guardias · solo consulta</div>
+    <div style="font-size:17px;font-weight:700;margin:2px 0 10px">${escH(ev.name)}</div>
+    <div style="position:relative;background:#000;border-radius:14px;overflow:hidden">
+      <video id="gd-video" playsinline muted autoplay style="width:100%;max-height:38vh;display:block;object-fit:cover"></video>
+      <div id="gd-cam-msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;text-align:center;padding:20px">Activando cámara…</div>
+      <button type="button" onclick="guardiaLinterna()" style="position:absolute;right:10px;bottom:10px;background:rgba(255,255,255,.9);border:0;border-radius:20px;padding:6px 12px;font-size:12px;font-weight:700">Linterna</button>
+    </div>
+    <div style="font-size:12px;color:var(--ink-4);margin:8px 0">Apunta al <b>código QR de atrás del carnet</b>. Si no se lee, escribe el RUT.</div>
+    <div style="display:flex;gap:8px"><input class="form-input" id="gd-rut" inputmode="text" autocomplete="off" placeholder="RUT o lectura de pistola" style="flex:1;margin:0;font-size:16px"><button class="btn btn-primary" onclick="guardiaProcesar($('gd-rut').value);$('gd-rut').value=''">Revisar</button></div>
+    <div id="gd-res" style="margin-top:14px"></div>
+  </div>`;
+  $("gd-rut").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();_gdUlt={r:"",at:0};guardiaProcesar(e.target.value);e.target.value="";}});
+  guardiaCargar(true);
+  (async()=>{
+    const video=$("gd-video"),msg=$("gd-cam-msg");
+    try{_gdStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=_gdStream;await video.play();msg.style.display="none";}
+    catch(e){msg.innerHTML="No se pudo activar la cámara. Escribe el RUT o usa una pistola lectora.";return;}
+    let det=null;
+    if("BarcodeDetector" in window){try{const sop=await BarcodeDetector.getSupportedFormats();det=new BarcodeDetector({formats:["qr_code","pdf417"].filter(f=>sop.includes(f))});}catch(e){det=null;}}
+    let jsqr=false;
+    if(!det){try{await new Promise((res,rej)=>{if(window.jsQR)return res();const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});jsqr=true;}catch(e){msg.style.display="flex";msg.textContent="Este navegador no puede leer el QR. Escribe el RUT.";return;}}
+    const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequently:true});
+    _gdTimer=setInterval(async()=>{
+      if(!document.getElementById("gd-video")){guardiaDetener();return;}
+      if(video.readyState<2||_gdOcupado)return;
+      let txt=null;
+      try{
+        if(det){const c=await det.detect(video);if(c.length)txt=c[0].rawValue;}
+        else if(jsqr){cv.width=video.videoWidth;cv.height=video.videoHeight;cx.drawImage(video,0,0);const img=cx.getImageData(0,0,cv.width,cv.height);const c=window.jsQR(img.data,img.width,img.height,{inversionAttempts:"dontInvert"});if(c)txt=c.data;}
+      }catch(e){}
+      if(txt)guardiaProcesar(txt);
+    },250);
+  })();
 }
 function renderMobCheckin(mc){
   mc.innerHTML=`
