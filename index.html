@@ -8058,7 +8058,10 @@ function guardiaBuscar(rut){
 }
 // Sonidos del escáner (se generan en el navegador; en iPhone se activan con el primer toque en la pantalla)
 let _gdAudio=null;
-function guardiaAudioActivar(){try{_gdAudio=_gdAudio||new (window.AudioContext||window.webkitAudioContext)();if(_gdAudio.state==="suspended")_gdAudio.resume();}catch(e){}}
+function guardiaAudioActivar(){try{_gdAudio=_gdAudio||new (window.AudioContext||window.webkitAudioContext)();if(_gdAudio.state!=="running")_gdAudio.resume();
+  // iPhone: un sonido mudo dentro del toque deja el audio desbloqueado
+  const b=_gdAudio.createBuffer(1,1,22050),src=_gdAudio.createBufferSource();src.buffer=b;src.connect(_gdAudio.destination);src.start(0);
+  const bt=document.getElementById("gd-snd");if(bt&&_gdAudio.state==="running"){bt.textContent="Sonido activado";bt.style.background="#dcfce7";bt.style.color="#166534";}}catch(e){}}
 function guardiaSonido(tipo){
   try{
     guardiaAudioActivar();const ac=_gdAudio;if(!ac)return;const t0=ac.currentTime+0.02;
@@ -8182,11 +8185,14 @@ function renderGuardia(mc){
       <div id="gd-cam-msg" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;text-align:center;padding:20px">Activando cámara…</div>
       <button type="button" onclick="guardiaLinterna()" style="position:absolute;right:10px;bottom:10px;background:rgba(255,255,255,.9);border:0;border-radius:20px;padding:6px 12px;font-size:12px;font-weight:700">Linterna</button>
     </div>
-    <div style="font-size:12px;color:var(--ink-4);margin:8px 0">Apunta al <b>código QR de atrás del carnet</b>. Si no se lee, escribe el RUT. Toca la pantalla una vez para activar el sonido.</div>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">
+      <div style="font-size:12px;color:var(--ink-4);flex:1">Apunta al <b>código QR de atrás del carnet</b>. Si no se lee, escribe el RUT.</div>
+      <button type="button" id="gd-snd" class="btn" style="font-size:12px;padding:6px 10px;white-space:nowrap" onclick="guardiaAudioActivar();setTimeout(()=>guardiaSonido('ok'),80)">Activar sonido</button>
+    </div>
     <div style="display:flex;gap:8px"><input class="form-input" id="gd-rut" inputmode="text" autocomplete="off" placeholder="RUT o lectura de pistola" style="flex:1;margin:0;font-size:16px"><button class="btn btn-primary" onclick="guardiaProcesar($('gd-rut').value);$('gd-rut').value=''">Revisar</button></div>
     <div id="gd-res" style="margin-top:14px"></div>
   </div>`;
-  mc.addEventListener("pointerdown",guardiaAudioActivar,{passive:true});
+  ["touchend","click"].forEach(ev=>mc.addEventListener(ev,guardiaAudioActivar,{passive:true}));
   $("gd-rut").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();_gdUlt={r:"",at:0};guardiaProcesar(e.target.value);e.target.value="";}});
   guardiaCargar(true);
   (async()=>{
