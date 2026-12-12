@@ -8069,8 +8069,7 @@ function guardiaMostrar(rut,{bloq,items}){
     </div>`;}).join("");
   let html;
   if(bloq){
-    html=cab("#b91c1c","#fff","NO PUEDE ENTRAR","Está en la lista de bloqueo");
-    if(items.length)html+=`<div style="font-size:12px;color:var(--ink-4);margin-top:10px">Aunque aparece en:</div>${lista}`;
+    html=cab("#b91c1c","#fff","ACCESO DENEGADO","");
     try{navigator.vibrate&&navigator.vibrate([200,100,200,100,200]);}catch(e){}
     guardiaSonido("bloq");
   }else if(items.length){
