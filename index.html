@@ -8116,7 +8116,7 @@ function renderGuardia(mc){
     let det=null;
     if("BarcodeDetector" in window){try{const sop=await BarcodeDetector.getSupportedFormats();det=new BarcodeDetector({formats:["qr_code","pdf417"].filter(f=>sop.includes(f))});}catch(e){det=null;}}
     let jsqr=false;
-    if(!det){try{await new Promise((res,rej)=>{if(window.jsQR)return res();const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});jsqr=true;}catch(e){msg.style.display="flex";msg.textContent="Este navegador no puede leer el QR. Escribe el RUT.";return;}}
+    if(!det){try{await new Promise((res,rej)=>{if(window.jsQR)return res();const sc=document.createElement("script");sc.src="/vendor/jsQR.min.js";sc.onload=res;sc.onerror=rej;document.head.appendChild(sc);});jsqr=true;}catch(e){msg.style.display="flex";msg.textContent="Este navegador no puede leer el QR. Escribe el RUT.";return;}}
     const cv=document.createElement("canvas"),cx=cv.getContext("2d",{willReadFrequently:true});
     _gdTimer=setInterval(async()=>{
       if(!document.getElementById("gd-video")){guardiaDetener();return;}
@@ -15736,7 +15736,7 @@ async function qrArrancarCamara(){
   if("BarcodeDetector" in window){try{detector=new BarcodeDetector({formats:["qr_code"]});}catch(e){detector=null;}}
   let jsqrOk=false;
   if(!detector){
-    try{await new Promise((res,rej)=>{if(window.jsQR)return res();const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js";s.onload=res;s.onerror=rej;document.head.appendChild(s);});jsqrOk=!!window.jsQR;}
+    try{await new Promise((res,rej)=>{if(window.jsQR)return res();const s=document.createElement("script");s.src="/vendor/jsQR.min.js";s.onload=res;s.onerror=rej;document.head.appendChild(s);});jsqrOk=!!window.jsQR;}
     catch(e){msg.style.display="flex";msg.textContent="Este navegador no puede leer QR desde la cámara. Usa la pistola lectora o pega el código.";return;}
   }
   const canvas=document.createElement("canvas");const ctx=canvas.getContext("2d",{willReadFrequently:true});
