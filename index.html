@@ -14925,7 +14925,7 @@ function amigosRender(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <input class="form-input" id="am-q" style="flex:1;min-width:200px;margin:0" placeholder="🔍 Nombre, RUT, correo, Instagram…" value="${escH(_amQ)}" oninput="_amQ=this.value;amigosRender();const i=$('am-q');i.focus();i.setSelectionRange(i.value.length,i.value.length)">
         ${[["todos","Todos"],["m","♂ Hombres"],["f","♀ Mujeres"]].map(([k,l])=>`<button class="btn${_amGenF===k?" btn-primary":""}" style="font-size:12px" onclick="_amGenF='${k}';amigosRender()">${l}</button>`).join("")}
-        <button class="btn" style="font-size:12px" onclick="amigosExportar()">⬇ Exportar CSV</button>
+        <button class="btn" style="font-size:12px" onclick="amigosExportar()">⬇ Descargar Excel</button>
       </div>
       <div class="table-wrap"><table class="data-table">
         <thead><tr><th>Nombre</th><th>RUT</th><th>Género</th><th>WhatsApp</th><th>Instagram</th><th>Inscrito</th><th>Estado</th><th></th></tr></thead>
@@ -15005,8 +15005,9 @@ window.amigosExportar=()=>{
   const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId&&amigosEnLista(i));
   const q=s=>`"${String(s??"").replace(/"/g,'""')}"`;
   const rows=[["Nombre","Apellido","RUT","Género","Fecha nacimiento","WhatsApp","Correo","Instagram","Inscrito","Ingresó","Cobro"]].concat(ins.map(i=>[i.nombre,i.apellido,i.extranjero?`${i.documento||""} (${i.pais||"extranjero"})`:fmtRut(i.rut||""),AMIGOS_GEN[i.genero]||"",i.fecha_nacimiento||"",i.whatsapp,i.email,i.instagram?"@"+i.instagram:"",i.created_at?new Date(i.created_at).toLocaleString("es-CL",{hour12:false}):"",i.llego?new Date(i.llego_at).toLocaleString("es-CL",{hour12:false}):"",i.cobro||""]));
-  const blob=new Blob(["﻿"+rows.map(r=>r.map(q).join(";")).join("\n")],{type:"text/csv;charset=utf-8"});
-  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=`lista-amigos-${(ev?.name||"evento").replace(/[^\w]+/g,"-").toLowerCase()}.csv`;a.click();
+  if(rows.length<2)return toast("No hay inscritos para exportar","warn");
+  toast("Generando Excel…","info");
+  descargarXLSX(`lista-amigos-${(ev?.name||"evento").replace(/[^\w]+/g,"-").toLowerCase()}`,rows,"Lista de Amigos").then(()=>toast(`✓ Excel descargado (${rows.length-1} inscritos)`,"success"));
 };
 
 // ── Puerta: cargar inscritos del evento y registrar ingresos con su beneficio ──
