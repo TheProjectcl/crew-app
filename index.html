@@ -789,7 +789,7 @@ function aplicarPermisosDescarga(){
   let st=document.getElementById("gl-sin-descargas");
   if(puedeDescargar()){st?.remove();return;}
   if(!st){st=document.createElement("style");st.id="gl-sin-descargas";document.head.appendChild(st);}
-  st.textContent=["_bdExportar","amigosExportar","cfExportarCSV","resEvDescargar","exportCanjes","exportarBloqueo","concExportar"].map(f=>`[onclick*="${f}"]`).join(",")+"{display:none!important}";
+  st.textContent=["_bdExportar","bdayExportar","amigosExportar","cfExportarCSV","resEvDescargar","exportCanjes","exportarBloqueo","concExportar"].map(f=>`[onclick*="${f}"]`).join(",")+"{display:none!important}";
 }
 // Selector de eventos del colaborador (crear / editar usuario)
 function colabEventosHtml(pref,sel){
@@ -13148,6 +13148,26 @@ VIEWS["bday-cumpleaneros"] = async()=>{
         </div>`;
       }).join("");
   };
+  // Descarga en Excel: cumpleañeros y sus invitados (del evento elegido o de todos)
+  window.bdayExportar=()=>{
+    if(!puedeDescargar())return bloquearDescarga();
+    const fv=EV_DENTRO||window._bdayEvFiltro||"todos";
+    const evN=id=>(D.eventos||[]).find(e=>e.id===id)?.name||"";
+    const hora=t=>t?new Date(t).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}):"";
+    const fn=d=>d?String(d).slice(0,10).split("-").reverse().join("-"):"";
+    const est=e=>({pendiente:"Pendiente",aprobado:"Aprobado",rechazado:"Rechazado"}[e]||(e?e:"Aprobado"));
+    const cs=(D.bday_cumpleaneros||[]).filter(c=>fv==="todos"||c.evento_id===fv);
+    const rows=[["Evento","Tipo","Cumpleañero/a","Nombre","Apellido","RUT","Correo","WhatsApp","Instagram","Fecha nacimiento","Beneficio","Estado","Ingresó","Hora ingreso"]];
+    cs.forEach(c=>{
+      const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);const cNom=`${c.nombre||""} ${c.apellido||""}`.trim();
+      rows.push([evN(c.evento_id),"Cumpleañero/a",cNom,c.nombre||"",c.apellido||"",c.rut?fmtRut(c.rut):"",c.email||"",c.whatsapp||c.telefono||"",c.instagram?"@"+c.instagram:"",fn(c.fecha_nacimiento),ben?.nombre||"",est(c.estado),c.llego?"Sí":"No",hora(c.llego_at)]);
+      (D.bday_invitados||[]).filter(i=>i.cumpleanero_id===c.id).forEach(i=>
+        rows.push([evN(c.evento_id),"Invitado/a",cNom,i.nombre||"",i.apellido||"",i.rut?fmtRut(i.rut):"",i.email||"",i.whatsapp||"",i.instagram?"@"+i.instagram:"",fn(i.fecha_nacimiento),ben?.nombre||"",est(i.estado),i.llego?"Sí":"No",hora(i.llego_at)]));
+    });
+    if(rows.length<2)return toast("No hay cumpleaños para descargar","warn");
+    const nom=fv==="todos"?"todos":(evN(fv)||"evento");
+    descargarTabla(`cumpleanos-${nom.replace(/[^\w]+/g,"-").toLowerCase()}`,rows,"Cumpleaños",{titulo:"cumpleaños"});
+  };
   const renderCumple=()=>{
     const fv=window._bdayEvFiltro||"todos";
     mc.innerHTML=`
@@ -13155,6 +13175,7 @@ VIEWS["bday-cumpleaneros"] = async()=>{
         <h1 style="font-size:22px;font-weight:700;margin:0">🎂 Cumpleañeros</h1>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" style="background:#FEF3C7;color:#92400E;border-color:#FDE68A;font-weight:600" onclick="bdayAvisoCierreMasivo()">⏰ Aviso de cierre a todos</button>
+          <button class="btn" onclick="bdayExportar()">⬇ Descargar Excel</button>
           <button class="btn btn-primary" onclick="bdayNuevoCumple()">+ Registrar cumpleañero</button>
         </div>
       </div>
