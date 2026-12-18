@@ -3464,7 +3464,7 @@ function acrTotalItems(){
   (D.bday_cumpleaneros||[]).filter(c=>c.evento_id===currentEvId&&bdayActivo(c)).forEach(c=>{
     const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);const covers=ben?.covers_cumple??1;const cNom=`${c.nombre||""} ${c.apellido||""}`.trim();
     items.push({seg:"bday",esCumple:true,nombre:cNom,rut:c.rut||"",email:c.email||"",toks:(c.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🎂 Cumpleañero/a · ${covers} cover${covers===1?"":"s"}`,subColor:"#854d0e",origen:"Lista cumpleaños",origenColor:"#854d0e",
-      pulsera:ben?.pulsera||"",entradas:1,usadas:c.llego?1:0,estado:c.llego?badge("✓ Ingresó "+fmtT(c.llego_at),"green"):badge("No validado","gray"),extra:"",
+      pulsera:ben?.pulsera||"",cover:covers,entradas:1,usadas:c.llego?1:0,estado:c.llego?badge("✓ Ingresó "+fmtT(c.llego_at),"green"):badge("No validado","gray"),extra:"",
       acciones:(!c.llego?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="bdayCheckinCumple('${c.id}').then(()=>${R()})">✓ Ingresar</button>`:(puedeInvalidar()?`<button class="btn" style="padding:4px 8px;font-size:11px;background:#FEE2E2;color:#991B1B;border-color:#FCA5A5" onclick="bdayAnularCumple('${c.id}').then(()=>${R()})">🔓 Anular</button>`:""))+`<button class="btn" style="padding:4px 8px;font-size:11px" title="Ver / enviar QR" onclick="qrVerModal('cumple','${c.id}')">🎟 QR</button>`});
     (D.bday_invitados||[]).filter(i=>i.cumpleanero_id===c.id&&i.estado==="aprobado").forEach(i=>{
       items.push({seg:"bday",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.rut||"",email:i.email||"",toks:(i.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🎂 Cumpleaños de ${cNom}`,subColor:"#534AB7",origen:"Lista cumpleaños",origenColor:"#534AB7",
@@ -8097,7 +8097,7 @@ function guardiaMostrar(rut,{bloq,items,fnac,nombreBD}){
     const ya=it.entradas>0&&it.usadas>=it.entradas;
     return `<div style="border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px;background:var(--surface,#fff)">
       <div style="font-size:16px;font-weight:700">${escH(titulo(it))}</div>
-      ${it.pulsera||it.entradas>1?`<div style="font-size:14px;color:var(--ink-2,#333);margin-top:3px">${it.pulsera?`Entrada: <b>${escH(it.pulsera)}</b>`:""}${it.entradas>1?`${it.pulsera?" · ":""}${it.entradas} entradas`:""}</div>`:""}
+      ${it.pulsera||it.cover||it.entradas>1?`<div style="font-size:14px;color:var(--ink-2,#333);margin-top:3px">${it.pulsera||it.cover?`Entrada: <b>${escH(tipoConCover(it.pulsera,it.cover))}</b>`:""}${it.entradas>1?`${it.pulsera?" · ":""}${it.entradas} entradas`:""}</div>`:""}
       ${ya?`<div style="font-size:12px;font-weight:700;color:#92400e;background:#fef3c7;border-radius:6px;padding:3px 8px;margin-top:6px;display:inline-block">Ya ingresó con esta entrada</div>`:""}
     </div>`;}).join("");
   window._gdActual={rut,nombre,fnac};
@@ -15039,7 +15039,7 @@ function amigosItemsPuerta(R){
     const r=i.genero?amigosEvaluar(ev,cfg,i.genero):null;
     const hM=amigosEvaluar(ev,cfg,"m"),hF=amigosEvaluar(ev,cfg,"f");
     return {seg:"amigos",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.extranjero?(i.documento||""):fmtRut(i.rut||""),doc:i.documento||"",email:i.email||"",toks:(i.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🤝 Lista de Amigos · ${AMIGOS_GEN[i.genero]||"—"}${i.extranjero?` · Extranjero${i.pais?" ("+i.pais+")":""}`:""}`,subColor:"#0f766e",origen:"Lista de Amigos",origenColor:"#0f766e",
-      pulsera:"",entradas:1,usadas:i.llego?1:0,
+      pulsera:"",cover:r?.aplica&&r.cover?1:0,entradas:1,usadas:i.llego?1:0,
       estado:i.llego?badge("✓ Ingresó "+fmtT(i.llego_at),"green"):r?r.chip:`<span style="font-size:11px;color:#9a3412;font-weight:600">Género por definir</span><div style="font-size:11px;color:#555">♂ ${hM.cobro} · ♀ ${hF.cobro}</div>`,extra:i.llego&&i.cobro?`<div style="font-size:11px;color:#666;margin-top:2px">${escH(i.cobro)}</div>`:"",
       acciones:!i.llego?(i.genero?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="amigosCheckin('${i.id}').then(()=>${R})">✓ Ingresar</button>`
         :`<button class="btn btn-success" style="padding:4px 8px;font-size:11px" onclick="amigosCheckin('${i.id}','m').then(()=>${R})">✓ Ingresar hombre</button><button class="btn btn-success" style="padding:4px 8px;font-size:11px" onclick="amigosCheckin('${i.id}','f').then(()=>${R})">✓ Ingresar mujer</button>`)
@@ -15862,7 +15862,7 @@ function qrDescribir(r){
   let rut="";
   if(r.tipo==="cf")rut=((D.cf_postulantes||[]).find(x=>x.id===r.obj.postulante_id)||{}).rut||"";
   else rut=r.obj.rut||r.obj.documento||"";
-  return{nombre:nombre||"(sin nombre)",origen,pulsera:pulsera||PULSERA_DEFAULT,color,icono,evId,n,k:r.i+1,ev,rut};
+  return{nombre:nombre||"(sin nombre)",origen,pulsera:pulsera||PULSERA_DEFAULT,color,icono,evId,n,k:r.i+1,ev,rut,cover:coverDe(r.tipo,r.obj)};
 }
 // ¿Hasta cuándo es válido este ticket? Devuelve {hasta:Date, txt, caducado} o null si no tiene límite
 function qrVencimiento(r){
@@ -16011,11 +16011,19 @@ async function qrRefrescar(r){
   }catch(e){}
   return false;
 }
+// "Entrada General + 1 Cover" (cover genérico, sin nombre)
+function tipoConCover(pulsera,cover){const n=Number(cover)||0;const p=String(pulsera||PULSERA_DEFAULT).trim();return `${/^entrada\b/i.test(p)?p:"Entrada "+p}${n>0?` + ${n} cover${n>1?"s":""}`:""}`;}
+// Covers que trae la persona: cumpleañero (covers del beneficio) y Lista de Amigos con cover vigente
+function coverDe(tipo,obj){
+  if(tipo==="cumple"){const ben=(D.bday_beneficios||[]).find(b=>b.id===obj.beneficio_id);return ben?(ben.covers_cumple??1):0;}
+  if(tipo==="amigos"){const ev=(D.eventos||[]).find(e=>e.id===obj.evento_id);const r=obj.genero?amigosEvaluar(ev,D.amigos_cfg?.[obj.evento_id],obj.genero):null;return r?.aplica&&r.cover?1:0;}
+  return 0;
+}
 // Ficha que ve el validador al validar: Nombre / RUT / Tipo de entrada, en grande
 function qrFicha(d){
   const M="font-family:'JetBrains Mono','SF Mono',Menlo,Consolas,monospace;";
   const f=(l,v,verde)=>`<div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline;border-bottom:1px dashed #26262B;padding:8px 0"><span style="${M}font-size:9px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#8A8A90;white-space:nowrap">${l}</span><span style="font-size:18px;font-weight:800;text-align:right;line-height:1.15;color:${verde?"#2BE07B":"#FFFFFF"}">${v}</span></div>`;
-  return `<div style="margin:10px 0 8px">${f("Nombre",d.nombre)}${f("RUT",d.rut?fmtRut(d.rut):"—")}${f("Tipo de entrada",d.pulsera||"—",true)}</div>`;
+  return `<div style="margin:10px 0 8px">${f("Nombre",d.nombre)}${f("RUT",d.rut?fmtRut(d.rut):"—")}${f("Tipo de entrada",tipoConCover(d.pulsera,d.cover),true)}</div>`;
 }
 
 function qrMostrarResultado(tipo,titulo,detalle,acciones){
@@ -16042,7 +16050,7 @@ window.qrProcesarToken=async function(tok,manual,forzar){
     if(await qrRefrescar(r))r=qrResolverLocal(tok)||r; // estado al segundo: si otra puerta ya lo validó, se ve aquí
     const d=qrDescribir(r);
     if(d.evId&&currentEvId&&d.evId!==currentEvId)return qrMostrarResultado("err","Es de otro evento",`${d.nombre} · este QR corresponde a <strong>${d.ev?.name||"otro evento"}</strong>.`);
-    const sub=`${d.origen} · Pulsera <strong>${d.pulsera}</strong>${d.n>1?` · entrada ${d.k} de ${d.n}`:""}`;
+    const sub=`${d.origen} · <strong>${tipoConCover(d.pulsera,d.cover)}</strong>${d.n>1?` · entrada ${d.k} de ${d.n}`:""}`;
     const usado=qrYaUsado(r);
     if(usado)return qrMostrarResultado("usado","ESTE TICKET YA FUE VALIDADO",`<strong>${d.nombre}</strong> · ${sub}<br><span style="font-size:15px;font-weight:800">Hora validación ${usado!=="sí"?fmtT(usado):"—"}</span>`);
     const venc=qrVencimiento(r);
@@ -16794,7 +16802,7 @@ function valBuscar(q){
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
         <div style="min-width:0"><div style="font-size:15px;font-weight:700">${escH(it.nombre||"(sin nombre)")}</div>
           <div style="font-size:12px;color:#9a9a9a">${escH(it.rut&&/\d/.test(it.rut)&&!it.doc?fmtRut(it.rut):(it.rut||""))}${it.email?` · ${escH(it.email)}`:""}</div>
-          <div style="font-size:12px;color:#cfcfcf;margin-top:2px">${escH(String(it.sub||it.origen||"").replace(/^[^\p{L}\p{N}]+/u,""))}${it.pulsera?` · Pulsera <b>${escH(it.pulsera)}</b>`:""}</div></div>
+          <div style="font-size:12px;color:#cfcfcf;margin-top:2px">${escH(String(it.sub||it.origen||"").replace(/^[^\p{L}\p{N}]+/u,""))}${it.pulsera||it.cover?` · <b>${escH(tipoConCover(it.pulsera,it.cover))}</b>`:""}</div></div>
         <div style="flex:none;text-align:right">${it.estado||""}</div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${it.acciones||""}</div>
