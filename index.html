@@ -5860,7 +5860,10 @@ async function cargarSheetJSStyled(){
 }
 async function cargarSheetJS(){
   if(window.XLSX)return true;
-  try{await new Promise((ok,fail)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";sc.onload=ok;sc.onerror=fail;document.head.appendChild(sc);});return true;}
+  // Primero la copia alojada en guestly.cl; si fallara, la del CDN
+  const cargar=src=>new Promise((ok,fail)=>{const sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=fail;document.head.appendChild(sc);});
+  try{await cargar("/vendor/xlsx.full.min.js");if(window.XLSX)return true;}catch(e){}
+  try{await cargar("https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");return !!window.XLSX;}
   catch(e){return false;}
 }
 // ═══ Descarga universal: el usuario elige CSV o Excel ═══
@@ -12457,7 +12460,7 @@ VIEWS["base-datos"]=async()=>{
         </div>
         <span id="bd-count" style="font-size:12px;color:var(--ink-4)"></span>
         <button class="btn" style="font-size:12px;padding:5px 12px;margin-left:auto" onclick="window._bdImportar()">Importar base</button>
-        <button class="btn" style="font-size:12px;padding:5px 12px" onclick="window._bdExportar()">⬇ Exportar (CSV / Excel)</button>
+        <button class="btn" style="font-size:12px;padding:5px 12px" onclick="window._bdExportar()">⬇ Descargar Excel</button>
         <button class="btn btn-primary" style="font-size:12px;padding:5px 12px" onclick="window._bdCampana()">✉ Enviar campaña</button>
       </div>
       <div id="bd-campana-panel" style="display:none;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px">
@@ -12498,7 +12501,10 @@ VIEWS["base-datos"]=async()=>{
   window._bdExportar=()=>{
     const f=window._bdFiltrados||[];
     const rows=[["Nombre","Apellido","RUT","Email","Instagram","WhatsApp","Fecha nacimiento","Género","Fuentes","Eventos","Eventos a los que ingresó"],...f.map(p=>[p.nombre,p.apellido,p.rut?fmtRut(p.rut):"",p.email,p.instagram?"@"+p.instagram:"",p.whatsapp,p.fecha_nacimiento,p.genero==="m"?"H":p.genero==="f"?"M":"",[...p.origenes].map(o=>ORIG[o]?.[1]||o).join(" | "),[...p.eventos].map(evNombre).filter(Boolean).join(" | "),[...p.ingresos].map(evNombre).filter(Boolean).join(" | ")])];
-    descargarTabla(`base_datos_${(CP?.nombre||"guestly").replace(/\s+/g,"_").toLowerCase()}`,rows,"Base de datos",{titulo:"base de datos"});
+    if(!puedeDescargar())return bloquearDescarga();
+    if(rows.length<2)return toast("No hay datos para exportar","warn");
+    toast("Generando Excel…","info");
+    descargarXLSX(`base_datos_${(CP?.nombre||"guestly").replace(/\s+/g,"_").toLowerCase()}`,rows,"Base de datos").then(()=>toast(`✓ Excel descargado (${rows.length-1} personas)`,"success"));
   };
   const _bdInsertarEnCuerpo=(txt)=>{
     const t=$("bd-camp-cuerpo");if(!t)return;
