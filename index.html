@@ -16602,7 +16602,7 @@ function valPantallaEntrada(err){
   w.innerHTML=valEstilos()+`<div class="val-wrap"><div class="val-top">${glLogo("neg",22,"margin:0 auto")}<p>VALIDADOR QR · ACREDITACIÓN</p></div>
     <div class="val-card" id="val-paso1">
       <div style="font-size:15px;font-weight:700">Ingresa el código del evento</div>
-      <div style="font-size:12px;color:#888;margin-top:4px">Te lo entrega el productor. Son 6 números.</div>
+      <div style="font-size:12px;color:#888;margin-top:4px">Te lo entrega el productor. Son 6 números. Después te pediremos el código dinámico.</div>
       <input class="val-in val-big" id="val-cod" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" style="margin-top:14px" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)" onkeydown="if(event.key==='Enter')valPaso2()">
       <button class="val-btn" onclick="valPaso2()">Continuar</button>
       <div class="val-err" id="val-err">${err?escH(err):""}</div>
@@ -16619,12 +16619,12 @@ async function valPaso2(){
     <div style="font-size:11px;color:#2BE07B;letter-spacing:1px;font-weight:700">EVENTO</div>
     <div style="font-size:17px;font-weight:700;margin-top:4px">${escH(ev.name)}</div>
     <div style="font-size:12px;color:#888">${escH(fecha)}${ev.venue?" · "+escH(ev.venue):""}</div>
-    <label class="val-lbl">PIN de acceso (6 números, te lo da el productor: de validador o de acreditación)</label>
+    <label class="val-lbl">Código dinámico (PIN de 6 números que te da el productor; cambia cada 12 horas)</label>
     <input class="val-in val-big" id="val-pin" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)">
     <label class="val-lbl">Tu nombre</label>
     <input class="val-in" id="val-nom" placeholder="Nombre y apellido" autocomplete="name" onkeydown="if(event.key==='Enter')valEntrar('${cod}')">
     <button class="val-btn" id="val-btn" onclick="valEntrar('${cod}')">Entrar</button>
-    <div style="font-size:11px;color:#777;margin-top:10px;text-align:center;line-height:1.5">Con el PIN de validador entras a escanear QR. Con el PIN de acreditación entras a la acreditación completa.</div>
+    <div style="font-size:11px;color:#777;margin-top:10px;text-align:center;line-height:1.5">Con el código dinámico de validador entras a escanear QR. Con el de acreditación entras a la acreditación completa.</div>
     <button class="val-link" onclick="valPantallaEntrada()">← Cambiar código del evento</button>
     <div class="val-err" id="val-err"></div>
   </div>`;
