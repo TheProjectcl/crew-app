@@ -3429,7 +3429,7 @@ function acrTotalItems(){
   D.acc_entries.filter(e=>e.event_id===currentEvId).forEach(e=>{
     const l=D.acc_lists.find(l=>l.id===e.list_id);const esStaff=l?.type==="staff";
     const t=1+(e.companions||0),u=e.entradas_usadas||0;const puls=getPulsera(e,ev);
-    items.push({seg:esStaff?"staff":"listas",nombre:e.name||"",rut:getRut(e)||"",
+    items.push({seg:esStaff?"staff":"listas",nombre:e.name||"",rut:getRut(e)||"",email:e.email||"",toks:(e.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),
       sub:esStaff?`🪪 ${l?.name||"Staff"}`:`👥 ${l?.name||"Lista"}`,subColor:esStaff?"#0f766e":"#534AB7",
       origen:(esStaff?"Staff · ":"")+(l?.name||"—"),origenColor:esStaff?"#0f766e":"#555",
       pulsera:puls?.nombre||"",entradas:t,usadas:u,
@@ -3444,7 +3444,7 @@ function acrTotalItems(){
     [...perfilesMesa,...extras].forEach((p,idx)=>{
       const esExtra=p._tipo==="pulsera_extra";const args=`'${m.id}','${p.id||idx}',${idx}`;const lote=esExtra?`,'${p._lote_id}'`:"";
       const qrBtn=esExtra?`<button class="btn" style="padding:4px 8px;font-size:11px" title="Ver / enviar QR" onclick="qrVerModal('mesa_extra','${m.id}','${p._lote_id}',${p._ppi})">🎟 QR</button>`:`<button class="btn" style="padding:4px 8px;font-size:11px" title="Ver / enviar QR" onclick="qrVerModal('mesa','${m.id}',${p._pi})">🎟 QR</button>`;
-      items.push({seg:"mesas",nombre:`${p.nombre||p.name||""} ${p.apellido||""}`.trim()||"(sin nombre)",rut:p.rut||"",
+      items.push({seg:"mesas",nombre:`${p.nombre||p.name||""} ${p.apellido||""}`.trim()||"(sin nombre)",rut:p.rut||"",email:p.email||"",toks:(p.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),
         sub:`🍾 Mesa ${m.table_num}${esExtra?" · pulsera extra":""}`,subColor:"#0e7490",origen:`Mesa ${m.table_num}${m.section?" · "+m.section:""}`,origenColor:"#0e7490",
         pulsera:pulseraDeMesa(m),entradas:1,usadas:p.llego?1:0,
         estado:p.llego?badge("✓ Ingresó "+(p.llego_at?fmtT(p.llego_at):""),"green"):badge("No validado","gray"),extra:"",
@@ -3454,7 +3454,7 @@ function acrTotalItems(){
   // Close Friends
   (D.cf_ordenes||[]).filter(o=>o.evento_id===currentEvId&&["pagado","conciliado"].includes(o.estado)).forEach(o=>{
     const p=(D.cf_postulantes||[]).find(x=>x.id===o.postulante_id)||{};const ya=!!o.ingreso_at;const qrUs=(o.qr_tokens||[]).filter(t=>t&&t.usado_at).length;
-    items.push({seg:"cf",nombre:`${p.nombre||""} ${p.apellido||""}`.trim()||"(sin nombre)",rut:p.rut||"",
+    items.push({seg:"cf",nombre:`${p.nombre||""} ${p.apellido||""}`.trim()||"(sin nombre)",rut:p.rut||"",email:p.email||"",toks:(o.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),codigo:o.codigo||"",
       sub:`🌸 ${o.codigo||"Close Friends"}`,subColor:"#EC4899",origen:"Close Friends"+(o.estado==="conciliado"?"":" · pago por conciliar"),origenColor:"#EC4899",
       pulsera:p.tipo_entrada||"",entradas:o.cantidad||1,usadas:ya?(o.cantidad||1):qrUs,
       estado:ya?badge("✓ Ingresó "+fmtT(o.ingreso_at),"green"):qrUs?badge(`Parcial ${qrUs}/${o.cantidad||1}`,"amber"):badge("No validado","gray"),extra:"",
@@ -3463,11 +3463,11 @@ function acrTotalItems(){
   // Cumpleaños (solo activos)
   (D.bday_cumpleaneros||[]).filter(c=>c.evento_id===currentEvId&&bdayActivo(c)).forEach(c=>{
     const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);const covers=ben?.covers_cumple??1;const cNom=`${c.nombre||""} ${c.apellido||""}`.trim();
-    items.push({seg:"bday",esCumple:true,nombre:cNom,rut:c.rut||"",sub:`🎂 Cumpleañero/a · ${covers} cover${covers===1?"":"s"}`,subColor:"#854d0e",origen:"Lista cumpleaños",origenColor:"#854d0e",
+    items.push({seg:"bday",esCumple:true,nombre:cNom,rut:c.rut||"",email:c.email||"",toks:(c.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🎂 Cumpleañero/a · ${covers} cover${covers===1?"":"s"}`,subColor:"#854d0e",origen:"Lista cumpleaños",origenColor:"#854d0e",
       pulsera:ben?.pulsera||"",entradas:1,usadas:c.llego?1:0,estado:c.llego?badge("✓ Ingresó "+fmtT(c.llego_at),"green"):badge("No validado","gray"),extra:"",
       acciones:(!c.llego?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="bdayCheckinCumple('${c.id}').then(()=>${R()})">✓ Ingresar</button>`:(puedeInvalidar()?`<button class="btn" style="padding:4px 8px;font-size:11px;background:#FEE2E2;color:#991B1B;border-color:#FCA5A5" onclick="bdayAnularCumple('${c.id}').then(()=>${R()})">🔓 Anular</button>`:""))+`<button class="btn" style="padding:4px 8px;font-size:11px" title="Ver / enviar QR" onclick="qrVerModal('cumple','${c.id}')">🎟 QR</button>`});
     (D.bday_invitados||[]).filter(i=>i.cumpleanero_id===c.id&&i.estado==="aprobado").forEach(i=>{
-      items.push({seg:"bday",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.rut||"",sub:`🎂 Cumpleaños de ${cNom}`,subColor:"#534AB7",origen:"Lista cumpleaños",origenColor:"#534AB7",
+      items.push({seg:"bday",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.rut||"",email:i.email||"",toks:(i.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🎂 Cumpleaños de ${cNom}`,subColor:"#534AB7",origen:"Lista cumpleaños",origenColor:"#534AB7",
         pulsera:ben?.pulsera||"",entradas:1,usadas:i.llego?1:0,estado:i.llego?badge("✓ Ingresó "+fmtT(i.llego_at),"green"):badge("No validado","gray"),extra:"",
         acciones:(!i.llego?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="bdayCheckinInv('${i.id}').then(()=>${R()})">✓ Ingresar</button>`:(puedeInvalidar()?`<button class="btn" style="padding:4px 8px;font-size:11px;background:#FEE2E2;color:#991B1B;border-color:#FCA5A5" onclick="bdayAnularCheckin('${i.id}','all').then(()=>${R()})">🔓 Anular</button>`:""))+`<button class="btn" style="padding:4px 8px;font-size:11px" title="Ver / enviar QR" onclick="qrVerModal('inv','${i.id}')">🎟 QR</button>`});
     });
@@ -15038,7 +15038,7 @@ function amigosItemsPuerta(R){
   return (D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId&&amigosEnLista(i)).map(i=>{
     const r=i.genero?amigosEvaluar(ev,cfg,i.genero):null;
     const hM=amigosEvaluar(ev,cfg,"m"),hF=amigosEvaluar(ev,cfg,"f");
-    return {seg:"amigos",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.extranjero?(i.documento||""):fmtRut(i.rut||""),doc:i.documento||"",sub:`🤝 Lista de Amigos · ${AMIGOS_GEN[i.genero]||"—"}${i.extranjero?` · Extranjero${i.pais?" ("+i.pais+")":""}`:""}`,subColor:"#0f766e",origen:"Lista de Amigos",origenColor:"#0f766e",
+    return {seg:"amigos",nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),rut:i.extranjero?(i.documento||""):fmtRut(i.rut||""),doc:i.documento||"",email:i.email||"",toks:(i.qr_tokens||[]).map(t=>t&&t.t).filter(Boolean),sub:`🤝 Lista de Amigos · ${AMIGOS_GEN[i.genero]||"—"}${i.extranjero?` · Extranjero${i.pais?" ("+i.pais+")":""}`:""}`,subColor:"#0f766e",origen:"Lista de Amigos",origenColor:"#0f766e",
       pulsera:"",entradas:1,usadas:i.llego?1:0,
       estado:i.llego?badge("✓ Ingresó "+fmtT(i.llego_at),"green"):r?r.chip:`<span style="font-size:11px;color:#9a3412;font-weight:600">Género por definir</span><div style="font-size:11px;color:#555">♂ ${hM.cobro} · ♀ ${hF.cobro}</div>`,extra:i.llego&&i.cobro?`<div style="font-size:11px;color:#666;margin-top:2px">${escH(i.cobro)}</div>`:"",
       acciones:!i.llego?(i.genero?`<button class="btn btn-success" style="padding:4px 10px;font-size:11px" onclick="amigosCheckin('${i.id}').then(()=>${R})">✓ Ingresar</button>`
@@ -16743,12 +16743,16 @@ async function valIniciar(d){
       </div>
       <div id="qr-result" style="margin-top:12px;min-height:84px"><div style="background:#141414;border:1px dashed #2e2e2e;color:#888;text-align:center;font-size:14px;padding:26px">Apunta la cámara al QR de la entrada</div></div>
       <div class="val-stat"><div><b id="val-ok" style="color:#2BE07B">${_valCuenta.ok}</b><span>VALIDADOS</span></div><div><b id="val-rech" style="color:#f87171">${_valCuenta.rech}</b><span>RECHAZADOS</span></div></div>
-      <input class="val-in" id="qr-manual" placeholder="Pistola lectora o código escrito + Enter" autocomplete="off" style="font-size:14px">
+      <input class="val-in" id="qr-manual" placeholder="Busca por nombre, RUT, correo o código del QR" autocomplete="off" style="font-size:14px">
+      <div id="val-busq" style="margin-top:8px"></div>
       <div id="val-hist" style="margin-top:14px"></div>
       <div style="font-size:11px;color:#666;text-align:center;margin-top:16px;line-height:1.5">Si alguien no tiene su QR, envíalo a la acreditación con su carnet.<br>Sesión válida hasta ${new Date(d.expira_at).toLocaleString("es-CL",{weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false})}.</div>
     </div>`;
   const inp=document.getElementById("qr-manual");
-  inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();const tok=qrTokenDeTexto(inp.value);inp.value="";if(tok)qrProcesarToken(tok,true);else qrMostrarResultado("err","Código no válido","Ese texto no parece un QR de Guestly.");}});
+  // Búsqueda manual: código del QR (o pistola) + Enter valida directo; nombre, RUT o correo muestran coincidencias para ingresar
+  window.renderAcrTotal=()=>valBuscar(inp.value);
+  inp.addEventListener("input",()=>{clearTimeout(inp._t);inp._t=setTimeout(()=>valBuscar(inp.value),250);});
+  inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();const tok=qrTokenDeTexto(inp.value);if(tok&&qrResolverLocal(tok)){inp.value="";valBuscar("");qrProcesarToken(tok,true);return;}const hay=valBuscar(inp.value);if(!hay&&tok){inp.value="";qrProcesarToken(tok,true);}return;}});
   valPintarHist();
   qrArrancarCamara();
 }
@@ -16769,6 +16773,34 @@ async function acrIniciar(d){
   const sel=document.getElementById("mob-evento-sel");if(sel)sel.disabled=true;
   const lbl=document.getElementById("mob-role-label");if(lbl)lbl.textContent=`ACREDITACIÓN · ${d.nombre}`.toUpperCase();
   try{iniciarRealtime?.();}catch(e){}
+}
+// Busca en todas las listas del evento por nombre, RUT, correo o código del QR. Devuelve cuántos encontró.
+function valBuscar(q){
+  const el=document.getElementById("val-busq");if(!el)return 0;
+  const raw=String(q||"").trim();
+  if(raw.length<3){el.innerHTML="";return 0;}
+  const nrm=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const palabras=nrm(raw).split(/\s+/).filter(Boolean),dig=raw.replace(/[^0-9kK]/g,"").toUpperCase(),up=raw.toUpperCase().replace(/\s/g,"");
+  let items=[];try{items=acrTotalItems();}catch(e){}
+  const res=items.filter(it=>{
+    const nom=nrm(it.nombre);
+    if(palabras.length&&palabras.every(w=>nom.includes(w)))return true;
+    if(dig.length>=6&&String(it.rut||"").replace(/[^0-9kK]/g,"").toUpperCase().includes(dig))return true;
+    if(raw.length>=4&&(it.email||"").toLowerCase().includes(raw.toLowerCase()))return true;
+    if(up.length>=6&&((it.toks||[]).some(t=>t.includes(up))||String(it.codigo||"").toUpperCase().includes(up)||String(it.doc||"").toUpperCase()===up))return true;
+    return false;
+  }).slice(0,15);
+  el.innerHTML=res.length?res.map(it=>`<div style="background:#141414;border:1px solid #222;border-radius:12px;padding:12px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+        <div style="min-width:0"><div style="font-size:15px;font-weight:700">${escH(it.nombre||"(sin nombre)")}</div>
+          <div style="font-size:12px;color:#9a9a9a">${escH(it.rut&&/\d/.test(it.rut)&&!it.doc?fmtRut(it.rut):(it.rut||""))}${it.email?` · ${escH(it.email)}`:""}</div>
+          <div style="font-size:12px;color:#cfcfcf;margin-top:2px">${escH(String(it.sub||it.origen||"").replace(/^[^\p{L}\p{N}]+/u,""))}${it.pulsera?` · Pulsera <b>${escH(it.pulsera)}</b>`:""}</div></div>
+        <div style="flex:none;text-align:right">${it.estado||""}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${it.acciones||""}</div>
+    </div>`).join("")
+    :`<div style="color:#9a9a9a;font-size:13px;text-align:center;padding:10px">Nadie coincide con "${escH(raw)}" en las listas de este evento.</div>`;
+  return res.length;
 }
 function valRegistrarResultado(tipo,titulo,detalle){
   if(tipo==="warn"&&titulo==="Buscando…")return;
