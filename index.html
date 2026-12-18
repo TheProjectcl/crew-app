@@ -16062,7 +16062,10 @@ function qrCorreoToggleHtml(ev,mod){
       <input type="checkbox" ${on?"checked":""} onchange="qrCorreoSet('${ev.id}','${mod}',this.checked)" style="margin-top:3px;width:18px;height:18px">
       <span><b>Enviar QR de ingreso por correo</b> <span style="font-size:12px;color:var(--ink-4)">· ${escH(ev.name||"")}</span>
       <div id="qrc-d-${mod}-${ev.id}" style="font-size:12px;color:var(--ink-3);margin-top:3px;line-height:1.5">${qrCorreoTxt(on)}</div></span>
-    </label></div>`;
+    </label>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px;border-top:1px solid var(--line-2);padding-top:10px">
+      <button class="btn" style="font-size:12px" onclick="qrRecordatorio('${ev.id}','${mod}')">Reenviar QR y recordatorio</button>
+    </div></div>`;
 }
 window.qrCorreoSet=async(evId,mod,on)=>{
   const ev=(D.eventos||[]).find(e=>e.id===evId);if(!ev)return;
@@ -16071,6 +16074,85 @@ window.qrCorreoSet=async(evId,mod,on)=>{
   try{await sbPatch("eventos",`id=eq.${evId}`,{qr_correo:nv});ev.qr_correo=nv;if(d)d.textContent=qrCorreoTxt(on);toast(on?"Se enviará el QR por correo":"Ya no se envía QR: solo el aviso de que está en la lista","ok");}
   catch(e){toast(/qr_correo/.test(e.message||"")?"Falta correr supabase/sql-qr-correo.sql en Supabase":"No se pudo guardar: "+e.message,"error");goView(CURRENT_VIEW);}
 };
+// ── Reenviar QR + recordatorio de la fiesta a todos los que aún no ingresan ──
+async function qrRecordDestinatarios(evId,mod){
+  const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
+  const out=[];
+  if(mod==="cf"){
+    if(!D._cfLoaded)await loadCF(prodId);
+    for(const o of (D.cf_ordenes||[]).filter(o=>o.evento_id===evId&&["pagado","conciliado","confirmado"].includes(o.estado))){
+      const p=(D.cf_postulantes||[]).find(x=>x.id===o.postulante_id);if(!p?.email)continue;
+      const usados=(o.qr_tokens||[]).filter(t=>t&&t.usado_at).length;if(o.ingreso_at||(usados&&usados>=(o.cantidad||1)))continue;
+      out.push({tipo:"cf",ref:o,email:p.email,nombre:`${p.nombre||""} ${p.apellido||""}`.trim(),detalle:p.tipo_entrada||"Close Friends",codigo:o.codigo});
+    }
+  }else if(mod==="bday"){
+    if(!D._bdayLoaded)await loadBday(prodId);
+    const cs=(D.bday_cumpleaneros||[]).filter(c=>c.evento_id===evId&&!["pendiente","rechazado"].includes(c.estado));
+    for(const c of cs){
+      if(c.email&&!c.llego)out.push({tipo:"cumple",ref:c,email:c.email,nombre:`${c.nombre||""} ${c.apellido||""}`.trim(),detalle:"Cumpleañero/a"});
+      for(const i of (D.bday_invitados||[]).filter(i=>i.cumpleanero_id===c.id&&i.estado==="aprobado"&&i.email&&!i.llego))
+        out.push({tipo:"inv",ref:i,email:i.email,nombre:`${i.nombre||""} ${i.apellido||""}`.trim(),detalle:`Cumpleaños de ${c.nombre||""}`});
+    }
+  }else if(mod==="amigos"){
+    await amigosCargarEvento(evId);
+    for(const a of (D.amigos_inscritos||[]).filter(a=>a.evento_id===evId&&amigosEnLista(a)&&a.email&&!a.llego))
+      out.push({tipo:"amigos",ref:a,email:a.email,nombre:`${a.nombre||""} ${a.apellido||""}`.trim(),detalle:"Lista de Amigos"});
+  }
+  return out;
+}
+async function qrRecordHtml(ev,mod,x,msg,conQR){
+  let toks=[];if(conQR){try{toks=await qrAsegurar(x.tipo,x.ref);}catch(e){}}
+  return correoEntradaTicket({ev,prod:(D.productoras||[]).find(p=>p.id===ev.productora_id),nombre:x.nombre||"",
+    titulo:`${(x.nombre||"").split(" ")[0]||"Hola"}, te esperamos en ${ev.name}`,mensaje:msg,codigo:x.codigo||"",
+    toks:conQR?toks:[],sinQR:!conQR||!toks.length,resumenFilas:[["Tu ingreso",escH(x.detalle||"")]]});
+}
+const QR_MOD_TXT={cf:"Close Friends",bday:"Cumpleaños",amigos:"Lista de Amigos"};
+window.qrRecordatorio=async(evId,mod)=>{
+  const ev=(D.eventos||[]).find(e=>e.id===evId);if(!ev)return;
+  openModal("Reenviar QR y recordatorio",`<div style="padding:20px;text-align:center;color:var(--ink-4)">Revisando a quién enviar…</div>`);
+  let dest=[];try{dest=await qrRecordDestinatarios(evId,mod);}catch(e){closeModal();return toast("No se pudo cargar la lista: "+e.message,"error");}
+  const conQR=qrCorreoOn(ev,mod);
+  const fecha=ev.date?new Date(ev.date+"T12:00:00").toLocaleDateString("es-CL",{weekday:"long",day:"numeric",month:"long"}):"";
+  const def=`Te recordamos que ${ev.name} es ${fecha?"el "+fecha:"muy pronto"}${ev.start_time?` desde las ${String(ev.start_time).slice(0,5)} horas`:""}${ev.venue?` en ${ev.venue}`:""}. ${conQR?"Aquí tienes de nuevo tu QR de ingreso: muéstralo en la puerta o en acreditación junto a tu carnet.":"Ya estás en la lista: presenta tu carnet en la puerta o en acreditación."} Llega temprano para evitar filas.`;
+  window._qrRec={evId,mod,dest,conQR};
+  openModal("Reenviar QR y recordatorio",`
+    <div style="font-size:13px;color:var(--ink-3);line-height:1.6;margin-bottom:10px">${QR_MOD_TXT[mod]} · <b>${escH(ev.name)}</b>. Se envía un correo nuevo a quienes están en la lista y <b>todavía no ingresan</b>${conQR?", con su mismo QR de siempre (no cambia)":", sin QR (el envío de QR está desactivado para este evento)"}.</div>
+    <div style="font-size:22px;font-weight:800;margin-bottom:10px">${dest.length} persona${dest.length!==1?"s":""}</div>
+    <label class="form-label">Asunto</label><input class="form-input" id="qrr-asunto" value="${escH(`Recordatorio: ${ev.name}${fecha?" · "+fecha:""}`)}">
+    <label class="form-label" style="margin-top:10px">Mensaje</label><textarea class="form-input" id="qrr-msg" rows="4">${escH(def)}</textarea>
+    <div id="qrr-prog" style="font-size:13px;margin-top:10px"></div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal()">Cancelar</button>
+      <button class="btn" onclick="qrRecordatorioPreview()" ${dest.length?"":"disabled"}>Vista previa</button>
+      <button class="btn" onclick="qrRecordatorioPrueba()" ${dest.length?"":"disabled"}>Enviarme una prueba</button>
+      <button class="btn btn-primary" id="qrr-ok" onclick="qrRecordatorioEnviar()" ${dest.length?"":"disabled"}>Enviar a ${dest.length}</button>
+    </div>`);
+};
+window.qrRecordatorioPreview=async()=>{
+  const R=window._qrRec;if(!R?.dest.length)return;const ev=(D.eventos||[]).find(e=>e.id===R.evId);
+  const html=await qrRecordHtml(ev,R.mod,R.dest[0],$("qrr-msg").value.trim(),R.conQR);
+  const w=window.open("","_blank");if(w){w.document.write(html);w.document.close();}else toast("Permite las ventanas emergentes para ver la vista previa","warn");
+};
+window.qrRecordatorioPrueba=async()=>{
+  const R=window._qrRec;if(!R?.dest.length||!CU?.email)return;const ev=(D.eventos||[]).find(e=>e.id===R.evId);
+  const html=await qrRecordHtml(ev,R.mod,R.dest[0],$("qrr-msg").value.trim(),R.conQR);
+  const ok=await sendEmail(CU.email,"[PRUEBA] "+$("qrr-asunto").value.trim(),html);
+  toast(ok!==false?`Prueba enviada a ${CU.email} (con los datos de ${R.dest[0].nombre})`:"No se pudo enviar la prueba",ok!==false?"ok":"error");
+};
+window.qrRecordatorioEnviar=async()=>{
+  const R=window._qrRec;if(!R?.dest.length)return;const ev=(D.eventos||[]).find(e=>e.id===R.evId);
+  if(!confirm(`¿Enviar el recordatorio a ${R.dest.length} persona${R.dest.length!==1?"s":""}?`))return;
+  const asunto=$("qrr-asunto").value.trim()||`Recordatorio: ${ev.name}`,msg=$("qrr-msg").value.trim();
+  const btn=$("qrr-ok"),prog=$("qrr-prog");btn.disabled=true;let ok=0,err=0;
+  for(const [k,x] of R.dest.entries()){
+    if(prog)prog.textContent=`Enviando ${k+1} de ${R.dest.length}…`;
+    try{const html=await qrRecordHtml(ev,R.mod,x,msg,R.conQR);const r=await sendEmail(x.email,asunto,html);if(r===false)err++;else ok++;}catch(e){err++;}
+  }
+  try{await log("recordatorio_qr","evento",ev.id,`Recordatorio ${QR_MOD_TXT[R.mod]}${R.conQR?" con QR":" sin QR"}: ${ok} enviados${err?`, ${err} con error`:""}`);}catch(e){}
+  if(prog)prog.innerHTML=`<b style="color:#166534">Listo: ${ok} enviado${ok!==1?"s":""}</b>${err?` · <span style="color:#b91c1c">${err} con error</span>`:""}`;
+  btn.textContent="Enviado";toast(`Recordatorio enviado a ${ok} persona${ok!==1?"s":""}`,"success");
+};
+
 // Aviso para correos sin QR
 function qrSinQREmail(){
   return `<div style="margin:20px 0 6px;background:#f4f4f6;border-radius:12px;padding:14px 16px;text-align:center;font-family:Arial,sans-serif">
@@ -16115,13 +16197,13 @@ function correoEntradaTicket(o){
 <tr><td align="center" style="padding:10px 24px 20px"><a href="${qrLink(t.t)}" target="_blank" style="${F}font-size:12px;font-weight:600;color:#8A8A90;text-decoration:underline">Abrir entrada digital</a></td></tr>`;
   const miniFlyer=o.ev?.flyer_url?`<td width="112" valign="top"><img src="${e(o.ev.flyer_url)}" width="112" height="112" alt="${e(o.ev?.name||"")}" style="display:block;width:112px;height:112px;object-fit:cover;border-radius:14px;border:0"></td>`:"";
   const marca=o.prod?.nombre?`<p style="margin:0;${M}font-size:9px;font-weight:600;letter-spacing:2.2px;text-transform:uppercase;color:#2BE07B">${e(o.prod.nombre)}</p>`:"";
-  const filas=[["Código de orden",`<b>${e(o.codigo||"")}</b>`],...(o.resumenFilas||[])];
+  const filas=[...(o.codigo?[["Código de orden",`<b>${e(o.codigo)}</b>`]]:[]),...(o.resumenFilas||[])];
   const fila=(a,b)=>`<tr><td style="${F}font-size:12px;color:#777;padding:3px 0">${a}</td><td align="right" style="${F}font-size:12px;color:#1a1a1a;padding:3px 0">${b}</td></tr>`;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"><style>table{border-collapse:collapse}@media only screen and (max-width:620px){.gl-c{width:100%!important}.gl-t{width:100%!important}}</style></head>
 <body style="margin:0;padding:0;background:#F2F2EF"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F2F2EF"><tr><td align="center" style="padding:36px 12px 40px">
 <table role="presentation" class="gl-c" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:100%">
 <tr><td align="center" style="padding:0 0 22px"><img src="https://guestly.cl/brand/logo-email.png" alt="GUESTLY" width="184" height="32" style="display:block;width:184px;height:32px;border:0"></td></tr>
-<tr><td align="center" style="padding:0 0 14px"><p style="margin:0 0 6px;${F}font-size:21px;font-weight:800;color:#0B0B0C">${e(o.nombre)}, tu entrada está confirmada</p><p style="margin:0;${F}font-size:14px;line-height:21px;color:#555">${e(o.mensaje||"Esta es tu entrada: muéstrala en la puerta junto a tu carnet.")}</p></td></tr>
+<tr><td align="center" style="padding:0 0 14px"><p style="margin:0 0 6px;${F}font-size:21px;font-weight:800;color:#0B0B0C">${o.titulo?e(o.titulo):`${e(o.nombre)}, tu entrada está confirmada`}</p><p style="margin:0;${F}font-size:14px;line-height:21px;color:#555">${e(o.mensaje||"Esta es tu entrada: muéstrala en la puerta junto a tu carnet.")}</p></td></tr>
 <tr><td align="center"><table role="presentation" class="gl-t" width="400" cellpadding="0" cellspacing="0" border="0" style="width:400px;max-width:100%;background:#0B0B0C;border-radius:20px">
 <tr><td style="padding:20px 20px 4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${miniFlyer}<td valign="top" style="padding-left:${o.ev?.flyer_url?"16":"0"}px">${marca}<p style="margin:${marca?"6":"0"}px 0 0;${F}font-size:19px;line-height:24px;font-weight:800;letter-spacing:-0.4px;color:#FFFFFF">${e(o.ev?.name||"Evento")}</p>${lbl("Fecha")}${val(fecha)}${lbl("Hora")}${val(hora)}${lbl("Lugar")}${val(e(lugar))}${o.validez?`${lbl("Ticket válido")}<p style="margin:3px 0 0;${F}font-size:13px;line-height:18px;font-weight:700;color:#2BE07B">${e(o.validez)}</p>`:""}</td></tr></table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="50%" style="padding:14px 0 0">${lbl("Titular").replace("margin:10px","margin:0")}${val(e(o.nombre||""))}</td><td width="50%" align="right" valign="bottom" style="padding:14px 0 0"><p style="margin:0;${M}font-size:11px;letter-spacing:2px;color:#3A3A40">GUESTLY</p></td></tr></table>
@@ -16130,7 +16212,7 @@ ${(o.toks||[]).map(stub).join("")}
 ${o.sinQR?`<tr><td style="padding:6px 24px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#13261B;border:1px solid #1E4D32;border-radius:14px;padding:16px 18px;text-align:center"><p style="margin:0;${F}font-size:15px;font-weight:800;color:#2BE07B">Ya estás en la lista</p><p style="margin:6px 0 0;${F}font-size:13px;line-height:19px;color:#D4D4D8">El día del evento presenta tu carnet de identidad en la puerta o en acreditación. Te buscaremos por tu nombre y RUT.</p></td></tr></table></td></tr>`:""}
 <tr><td style="font-size:0;line-height:0;height:6px">&nbsp;</td></tr>
 </table></td></tr>
-<tr><td align="center" style="padding:10px 0 0"><table role="presentation" class="gl-t" width="400" cellpadding="0" cellspacing="0" border="0" style="width:400px;max-width:100%;background:#FFFFFF;border-radius:16px"><tr><td style="padding:18px 22px 16px"><p style="margin:0 0 8px;${F}font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#8A8A90">Resumen</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas.map(x=>fila(x[0],x[1])).join("")}</table></td></tr></table></td></tr>
+${filas.length?`<tr><td align="center" style="padding:10px 0 0"><table role="presentation" class="gl-t" width="400" cellpadding="0" cellspacing="0" border="0" style="width:400px;max-width:100%;background:#FFFFFF;border-radius:16px"><tr><td style="padding:18px 22px 16px"><p style="margin:0 0 8px;${F}font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#8A8A90">Resumen</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas.map(x=>fila(x[0],x[1])).join("")}</table></td></tr></table></td></tr>`:""}
 <tr><td align="center" style="padding:18px 24px 0"><p style="margin:0;${F}font-size:11px;line-height:17px;color:#8A8A90">Guarda una captura del QR o abre el link antes de llegar.<br>Si no tienes señal, igual puedes acreditarte por lista con tu carnet de identidad vigente.</p></td></tr>
 <tr><td align="center" style="padding:22px 0 0"><span style="${F}font-size:11px;color:#999">Powered by <a href="https://guestly.cl" style="color:#13894A;text-decoration:none;font-weight:600">Guestly.cl</a></span></td></tr>
 </table></td></tr></table></body></html>`;
