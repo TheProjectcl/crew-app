@@ -5885,6 +5885,9 @@ async function descargarXLSX(nombre,rows,hoja){
 function descargarTabla(nombre,rows,hoja,opts={}){
   if(!puedeDescargar()&&!/plantilla/i.test((opts.titulo||"")+" "+nombre)){bloquearDescarga();return;}
   if(!rows||(rows.length<2&&!opts.permitirVacio)){toast("No hay datos para exportar","warn");return;}
+  // Todas las descargas van directo a Excel (.xlsx). Solo si el generador no carga, se baja CSV como respaldo.
+  toast("Generando Excel…","info");
+  return descargarXLSX(nombre,rows,hoja).then(()=>toast(`✓ Excel descargado${rows.length>1?` (${rows.length-1} fila${rows.length-1===1?"":"s"})`:""}`,"success"));
   document.getElementById("dl-chooser")?.remove();
   const d=document.createElement("div");d.id="dl-chooser";
   d.style.cssText="position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px";
@@ -6218,7 +6221,7 @@ function abrirImportLista(lid){
       <strong>2.</strong> Reemplaza los ejemplos por tus invitados reales (no toques los encabezados de la fila 1).<br>
       <strong>3.</strong> Guarda como CSV y súbelo aquí.
     </div>
-    <button class="btn btn-full" style="margin-bottom:14px" onclick="descargarPlantillaLista('${lid}')">📥 Descargar plantilla (CSV / Excel)</button>
+    <button class="btn btn-full" style="margin-bottom:14px" onclick="descargarPlantillaLista('${lid}')">📥 Descargar plantilla Excel</button>
 
     <div style="background:#fafafa;border:1px solid #e8e8e8;border-radius:10px;padding:12px;margin-bottom:12px">
       <div style="font-size:12px;font-weight:600;margin-bottom:8px">📋 Campos obligatorios:</div>
@@ -6771,7 +6774,7 @@ VIEWS.canjes=()=>{
   const prodId=CU.role==="superadmin"?null:CU.productora_id;
   const filtered=canjes.filter(c=>{const u=D.users.find(u=>u.id===c.user_id);return prodId===null||u?.productora_id===prodId;});
   $("main-content").innerHTML=`
-    <div class="sec-header"><div class="page-title">Reporte de Canjes</div><button class="btn" onclick="exportCanjes()">⬇ Exportar (CSV / Excel)</button></div>
+    <div class="sec-header"><div class="page-title">Reporte de Canjes</div><button class="btn" onclick="exportCanjes()">⬇ Descargar Excel</button></div>
     <div class="alert alert-info" style="margin-bottom:16px">ℹ️ Los canjes se generan automáticamente al alcanzar los puntos necesarios.</div>
     <div class="card">${filtered.length?`<div class="table-wrap"><table class="data-table">
       <thead><tr><th>Embajador</th><th>Beneficio</th><th>Pts req.</th><th>Desbloqueado</th></tr></thead>
@@ -9354,7 +9357,7 @@ function openJefeAddEmb(){
     </div>
     <div id="jadd-masivo" class="hidden">
       <div class="alert alert-info" style="margin-top:0">Sube un CSV o Excel con columnas: <strong>nombre · rut · whatsapp · correo · instagram</strong></div>
-      <button class="btn btn-full" style="margin-bottom:10px" onclick="descargarPlantillaEmb()">Descargar plantilla (CSV / Excel)</button>
+      <button class="btn btn-full" style="margin-bottom:10px" onclick="descargarPlantillaEmb()">Descargar plantilla Excel</button>
       <input type="file" id="je-csv" accept=".csv,.xlsx,.xls" class="form-input">
       <div id="je-csv-status" style="margin-top:8px"></div>
       <div class="modal-footer"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn btn-primary" onclick="importEmbCSV('${jefeGrupoSel}')">Importar</button></div>
@@ -11674,7 +11677,7 @@ VIEWS.cfPlanilla = async()=>{
         <div style="font-size:14px;font-weight:600">Listado completo</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <input class="form-input cf-buscar" placeholder="Buscar..." style="width:180px;font-size:12px" autocomplete="off">
-          <button class="btn" style="font-size:12px" onclick="cfExportarCSV()">⬇ Exportar (CSV / Excel)</button>
+          <button class="btn" style="font-size:12px" onclick="cfExportarCSV()">⬇ Descargar Excel</button>
           <button class="btn" style="font-size:12px;background:#FEF3C7;color:#92400E;border-color:#FCD34D" onclick="cfReenviarRecordatorio()">⏰ Aviso de cierre / recordatorio pagos</button>
         </div>
       </div>
@@ -15395,7 +15398,7 @@ function renderConciliacion(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
       ${!enEv&&(gruposTodos.length>1||_concEv)?`<select class="form-select" style="margin:0;width:auto;flex:0 0 auto;max-width:280px;font-size:13px" onchange="_concEv=this.value;renderConciliacion()"><option value="">📅 Todos los eventos (${candsTodos.length})</option>${gruposTodos.map(g=>`<option value="${g.id}" ${g.id===_concEv?"selected":""}>${concEvLabel(g)} (${g.items.length})</option>`).join("")}</select>`:""}
       <input class="form-input" id="conc-q" placeholder="🔍 Nombre, RUT, monto, correo, comentario…" value="${(_concQ||"").replace(/"/g,"&quot;")}" oninput="_concQ=this.value;renderConciliacion();const i=document.getElementById('conc-q');i.focus();i.setSelectionRange(i.value.length,i.value.length)" style="flex:1;min-width:240px;margin:0">
-      <button class="btn" style="font-size:12px" onclick="concExportar()">⬇ Exportar (CSV / Excel)</button>
+      <button class="btn" style="font-size:12px" onclick="concExportar()">⬇ Descargar Excel</button>
     </div>
     <div class="card" style="padding:0;overflow:auto">
       <table class="data-table" style="min-width:900px">
