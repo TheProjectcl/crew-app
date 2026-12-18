@@ -3165,6 +3165,7 @@ VIEWS.dashboard=()=>{
         <div class="dash-sup"><span class="live-dot"></span>${badge({active:"Activo",draft:"Borrador",closed:"Finalizado"}[ev.status]||ev.status,{active:"teal",draft:"amber",closed:"gray"}[ev.status]||"gray")} ${valChipDashboard(ev.id)} ${pubChipDashboard(ev)}</div>
         <div class="dash-title">${ev.name}</div>
         <div class="dash-meta">${ev.date}${ev.start_time?` · ${String(ev.start_time).slice(0,5)} h`:""}${ev.venue?` · ${ev.venue}`:""}</div>
+        ${qrModoDashboard(ev)}
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
         ${EV_DENTRO?"":`<select class="form-select" style="width:auto;font-weight:600;font-size:12px" onchange="currentEvId=this.value;VIEWS.dashboard()">
@@ -16204,6 +16205,28 @@ window.qrRecordatorioEnviar=async()=>{
   try{await log("recordatorio_qr","evento",ev.id,`Recordatorio ${QR_MOD_TXT[R.mod]}${R.conQR?" con QR":" sin QR"}: ${ok} enviados${err?`, ${err} con error`:""}`);}catch(e){}
   if(prog)prog.innerHTML=`<b style="color:#166534">Listo: ${ok} enviado${ok!==1?"s":""}</b>${err?` · <span style="color:#b91c1c">${err} con error</span>`:""}`;
   btn.textContent="Enviado";toast(`Recordatorio enviado a ${ok} persona${ok!==1?"s":""}`,"success");
+};
+
+// Selector del evento en el Dashboard: ingreso con QR o sin QR (solo nombre y carnet). Aplica a Close Friends, Cumpleaños y Lista de Amigos.
+function qrModoDashboard(ev){
+  if(!ev||!["owner","coordinator","superadmin"].includes(CU?.role))return "";
+  const on={cf:qrCorreoOn(ev,"cf"),bday:qrCorreoOn(ev,"bday"),amigos:qrCorreoOn(ev,"amigos")};
+  const todos=on.cf&&on.bday&&on.amigos,ninguno=!on.cf&&!on.bday&&!on.amigos;
+  const b=(act,txt,val)=>`<button class="btn${act?" btn-primary":""}" style="font-size:12px;padding:6px 12px" onclick="qrModoEvento('${ev.id}',${val})">${txt}</button>`;
+  return `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <span style="font-size:11px;font-weight:700;letter-spacing:1px;color:var(--ink-4)">INGRESO</span>
+    ${b(todos,"Con QR",true)}${b(ninguno,"Sin QR · nombre y carnet",false)}
+    ${!todos&&!ninguno?`<span style="font-size:11px;color:var(--ink-4)">Personalizado: QR en ${[on.cf&&"Close Friends",on.bday&&"Cumpleaños",on.amigos&&"Lista de Amigos"].filter(Boolean).join(", ")}</span>`:""}
+  </div>`;
+}
+window.qrModoEvento=async(evId,on)=>{
+  const ev=(D.eventos||[]).find(e=>e.id===evId);if(!ev)return;
+  const nv={cf:on,bday:on,amigos:on};
+  try{await sbPatch("eventos",`id=eq.${evId}`,{qr_correo:nv});ev.qr_correo=nv;}
+  catch(e){return toast(/qr_correo/.test(e.message||"")?"Falta correr supabase/sql-qr-correo.sql en Supabase":"No se pudo guardar: "+e.message,"error");}
+  try{await log("qr_modo","evento",evId,on?"Ingreso con QR (Close Friends, Cumpleaños y Lista de Amigos)":"Ingreso sin QR: solo nombre y carnet");}catch(e){}
+  toast(on?"Ingreso con QR: los correos de Close Friends, Cumpleaños y Lista de Amigos traen su QR":"Ingreso sin QR: los correos solo confirman que está en la lista y piden carnet","ok");
+  if(CURRENT_VIEW==="dashboard")VIEWS.dashboard();
 };
 
 // Aviso para correos sin QR
