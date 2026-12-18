@@ -14533,6 +14533,58 @@ function gl_fmtRutCampo(el){
 document.addEventListener("input",e=>{if(gl_esCampoRut(e.target))gl_fmtRutCampo(e.target);},true);
 document.addEventListener("focusout",e=>{if(gl_esCampoRut(e.target))gl_fmtRutCampo(e.target);},true);
 
+// ── Correos mal escritos (gmail.con, gnail.com, hotmial.com…): en cualquier campo de correo de la plataforma.
+// Si el error es seguro (proveedor conocido con .con/.col/.cpm…) se corrige solo; si no, se sugiere y la persona decide.
+const GL_DOMINIOS=["gmail.com","hotmail.com","outlook.com","icloud.com","yahoo.com","live.com","hotmail.cl","outlook.cl","yahoo.es","me.com","msn.com","live.cl","uc.cl","uchile.cl","usach.cl","udd.cl","uai.cl","duocuc.cl","inacapmail.cl"];
+const GL_DOM_OK=new Set([...GL_DOMINIOS,"mail.com","gmx.com","gmx.net","ymail.com","aol.com","proton.me","protonmail.com","zoho.com","hotmail.es","outlook.es","yahoo.cl","yahoo.com.ar","hotmail.com.ar","live.com.ar","mac.com","googlemail.com","pm.me","tutanota.com"]);
+const GL_PROV=["gmail","hotmail","outlook","icloud","yahoo","live","msn"];
+function gl_esCampoMail(el){return el&&el.tagName==="INPUT"&&(el.type==="email"||/(e-?mail|correo)/i.test(el.id||"")||/(e-?mail|correo)/i.test(el.name||""))&&el.type!=="hidden"&&el.type!=="checkbox"&&el.type!=="button";}
+function gl_lev(a,b){const m=a.length,n=b.length;if(Math.abs(m-n)>2)return 9;let d=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){let prev=d[0];d[0]=i;for(let j=1;j<=n;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=t;}}return d[n];}
+// Devuelve {fix:true,correo} si el arreglo es seguro, {fix:false,correo} si es solo sugerencia, o null
+function gl_correoSugerido(v){
+  v=String(v||"").trim().toLowerCase().replace(/\s+/g,"").replace(/,/g,".").replace(/\.+$/,"");
+  const m=v.match(/^([^@]+)@([^@]+)$/);if(!m)return null;
+  const user=m[1];let dom=m[2];
+  if(GL_DOM_OK.has(dom))return null;
+  const partes=dom.split(".");const base=partes[0],tld=partes.slice(1).join(".");
+  // proveedor bien escrito pero terminación mal escrita: gmail.con, gmail.col, gmail.comf, gmail.clm, gmail.co…
+  if(GL_PROV.includes(base)&&tld!=="com"&&!(base==="hotmail"&&tld==="cl")&&!(base==="outlook"&&tld==="cl")&&!(base==="live"&&tld==="cl")&&!(base==="yahoo"&&/^(es|com\.ar|com\.mx|cl)$/.test(tld))){
+    if(/^(con|col|cpm|cim|vom|xom|comf|coml|clm|cm|co|om|comm|coom|cm|ocm|cmo|com\.|c0m|cok|ccom|comq)$/.test(tld)||gl_lev(tld,"com")<=2)return {fix:true,correo:`${user}@${base}.com`};
+  }
+  // nombre del proveedor mal escrito: gnail.com, gmial.com, hotmial.com, iclud.com, ail.com…
+  let mejor=null,dist=9;
+  for(const d of GL_DOMINIOS){const k=gl_lev(dom,d);if(k<dist){dist=k;mejor=d;}}
+  if(mejor&&dist<=2&&dom.length>=5){
+    const seguro=dist===1&&GL_PROV.some(pv=>mejor.startsWith(pv+"."))&&!/^(gmail|hotmail|outlook|icloud|yahoo|live|msn)\./.test(dom);
+    return {fix:seguro,correo:`${user}@${mejor}`};
+  }
+  return null;
+}
+function gl_avisoMail(el,html){
+  let a=el.parentElement?.querySelector(":scope > .gl-mail-aviso");
+  if(!html){a?.remove();return;}
+  if(!a){a=document.createElement("div");a.className="gl-mail-aviso";a.style.cssText="font-size:12px;line-height:1.4;margin-top:5px;color:#d97706;font-weight:600";el.insertAdjacentElement("afterend",a);}
+  a.innerHTML=html;
+}
+function gl_revisarMail(el,alSalir){
+  const r=gl_correoSugerido(el.value);
+  if(!r){gl_avisoMail(el,"");return;}
+  if(r.fix&&alSalir){
+    // Al salir del campo se corrige solo. El aviso solo se actualiza si ya estaba a la vista (no se agrega uno nuevo
+    // para no mover el botón justo cuando la persona lo está tocando).
+    const antes=el.value.trim(),hay=el.parentElement?.querySelector(":scope > .gl-mail-aviso");
+    el.value=r.correo;el.dataset.glMailFix="1";el.dispatchEvent(new Event("input",{bubbles:true}));delete el.dataset.glMailFix;
+    if(hay)gl_avisoMail(el,`Corregimos tu correo: <b>${escH(antes)}</b> → <b>${escH(r.correo)}</b>. Si no era así, edítalo.`);
+    return;
+  }
+  if(alSalir&&!el.parentElement?.querySelector(":scope > .gl-mail-aviso"))return; // la sugerencia ya se mostró mientras escribía
+  gl_avisoMail(el,`¿Quisiste decir <a href="#" style="color:inherit;text-decoration:underline" data-gl-sug="${escH(r.correo)}">${escH(r.correo)}</a>? Revisa tu correo: si está mal escrito no te llegará la confirmación.`);
+}
+document.addEventListener("focusout",e=>{if(gl_esCampoMail(e.target))gl_revisarMail(e.target,true);},true);
+// Mientras escribe: revisa al hacer una pausa, así el aviso aparece antes de que toque el botón
+document.addEventListener("input",e=>{const el=e.target;if(!gl_esCampoMail(el)||el.dataset.glMailFix)return;clearTimeout(el._glMailT);el._glMailT=setTimeout(()=>gl_revisarMail(el,false),700);},true);
+document.addEventListener("click",e=>{const s=e.target.closest?.("[data-gl-sug]");if(!s)return;e.preventDefault();const a=s.closest(".gl-mail-aviso"),el=a?.previousElementSibling;if(el&&el.tagName==="INPUT"){el.value=s.dataset.glSug;el.dispatchEvent(new Event("input",{bubbles:true}));gl_avisoMail(el,"");}},true);
+
 // ── Horario 24 h en toda la plataforma: los campos fecha+hora (datetime-local) del navegador muestran AM/PM según el computador.
 // Se reemplazan por fecha + hora (00-23) + minutos; el campo original queda oculto con el mismo valor "YYYY-MM-DDTHH:MM",
 // así el resto del código lo sigue leyendo igual.
