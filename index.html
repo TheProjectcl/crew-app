@@ -10356,7 +10356,10 @@ function mostrarPagoCF(ordenId,opts){
     if(!ord){ cont.innerHTML=`<div class="cf-ok"><div class="icon">❌</div><p style="color:#aaa">Orden no encontrada.</p></div>`; return; }
     if(ord.estado==="conciliado"||ord.estado==="confirmado"){
       cont.innerHTML=`<div class="cf-ok"><div class="icon">✅</div><h2 style="color:#fff;font-size:18px;margin-bottom:8px">¡Pago confirmado!</h2><p style="color:#aaa">Tu entrada está lista. Código: <strong style="color:#EC4899">${ord.codigo}</strong></p><div id="cf-qrs" style="margin-top:16px;color:#aaa;font-size:12px">Generando tu QR…</div></div>`;
-      (async()=>{try{const toks=await qrAsegurar("cf",ord);const svgs=await Promise.all(toks.map(t=>qrHtml(t.t,200)));
+      (async()=>{try{
+        const evQ=(await sbGet("eventos",`id=eq.${ord.evento_id}&select=id,qr_correo`).catch(()=>[]))[0];
+        if(!qrCorreoOn(evQ,"cf")){const el0=document.getElementById("cf-qrs");if(el0)el0.innerHTML=`<div style="color:#ccc;font-size:13px;line-height:1.6">Ya estás en la lista. El día del evento presenta tu carnet de identidad en la puerta o en acreditación.</div>`;return;}
+        const toks=await qrAsegurar("cf",ord);const svgs=await Promise.all(toks.map(t=>qrHtml(t.t,200)));
         const el=document.getElementById("cf-qrs");if(!el)return;
         el.innerHTML=`<div style="color:#fff;font-weight:700;font-size:14px;margin-bottom:10px">${toks.length>1?`Tus ${toks.length} entradas — un QR por persona`:"Tu QR de ingreso"}</div>
           <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center">${toks.map((t,i)=>`<div style="background:#1e1e1e;border-radius:12px;padding:12px;text-align:center"><div style="display:flex;justify-content:center">${svgs[i]}</div><div style="color:#fff;font-weight:700;font-size:12px;margin-top:8px">${toks.length>1?`Entrada ${i+1} de ${toks.length}`:""}</div><div style="font-family:monospace;font-size:11px;color:#888">${t.t}</div><a href="${qrLink(t.t)}" target="_blank" style="display:inline-block;margin-top:6px;color:#EC4899;font-size:12px;font-weight:600;text-decoration:none">Abrir entrada digital →</a></div>`).join("")}</div>
@@ -11574,8 +11577,9 @@ async function cfConciliarCore(ordenId,extraPatch){
     const ev=D.eventos.find(e=>e.id===ord.evento_id);
     if(post&&ev){
       const cfg=getCFConfig(ord.evento_id);
-      let qrToks=[];try{qrToks=await qrAsegurar("cf",ord);}catch(e){}
-      await sendEmail(post.email,`¡Entrada confirmada — ${ev.name}!`,correoEntradaTicket({ev,prod:(D.productoras||[]).find(p=>p.id===ev.productora_id),nombre:`${post.nombre||""} ${post.apellido||""}`.trim()||post.nombre,mensaje:cfg.msg_confirmacion,codigo:ord.codigo,toks:qrToks,validez:cfValidezTxt(cfg,ev),resumenFilas:[["Pagado por transferencia",`<b>$${(ord.monto_total||0).toLocaleString("es-CL")}</b>`]]}));
+      const cfQR=qrCorreoOn(ev,"cf");
+      let qrToks=[];if(cfQR){try{qrToks=await qrAsegurar("cf",ord);}catch(e){}}
+      await sendEmail(post.email,`¡Entrada confirmada — ${ev.name}!`,correoEntradaTicket({sinQR:!cfQR,ev,prod:(D.productoras||[]).find(p=>p.id===ev.productora_id),nombre:`${post.nombre||""} ${post.apellido||""}`.trim()||post.nombre,mensaje:cfg.msg_confirmacion,codigo:ord.codigo,toks:qrToks,validez:cfValidezTxt(cfg,ev),resumenFilas:[["Pagado por transferencia",`<b>$${(ord.monto_total||0).toLocaleString("es-CL")}</b>`]]}));
       toast(`✅ Conciliado: ${ord.codigo}. Email enviado a ${post.nombre}`,"ok");
     } else {
       toast(`✅ Orden ${ord?.codigo||ordenId} conciliada`,"ok");
@@ -11855,7 +11859,7 @@ VIEWS.cfConfig = async()=>{
 
   const renderCfgForm=(evId)=>{
     const cfg=getCFConfig(evId);
-    return `
+    return `${qrCorreoToggleHtml(D.eventos.find(e=>e.id===evId),"cf")}
       <div style="margin-bottom:14px">
         <label class="form-label">Nombre que aparece en el lobby público (ej: "THE PROJECT")</label>
         <input class="form-input" id="cfg-nombre-prod" value="${cfg.nombre_productora||""}" placeholder="THE PROJECT">
@@ -12861,6 +12865,7 @@ VIEWS["bday-beneficios"] = async()=>{
         <div style="display:flex;gap:8px;flex-wrap:wrap">${fuentes.length&&bens.length?`<button class="btn" onclick="bdayImportarModal()">⬇ Importar de otro evento</button>`:""}<button class="btn btn-primary" onclick="bdayNuevoBeneficio()">+ Nuevo beneficio</button></div>
       </div>
       <div style="font-size:12px;color:#888;margin-bottom:16px">Estos beneficios son solo de este evento. Al crear o replicar un evento se copian solos los del evento anterior, y aquí los ajustas.</div>
+      ${qrCorreoToggleHtml(evB,"bday")}
       ${!bens.length?`<div class="card" style="text-align:center;padding:28px">
           <div style="font-size:15px;font-weight:700;margin-bottom:6px">Este evento aún no tiene beneficios</div>
           ${fuentes.length?`<div style="font-size:13px;color:#666;margin-bottom:12px">Cópialos de un evento anterior y después ajústalos si quieres:</div>
@@ -13327,8 +13332,9 @@ VIEWS["bday-cumpleaneros"] = async()=>{
     // Correo al invitado
     const ev=(D.eventos||[]).find(e=>e.id===c?.evento_id);
     const prod=(D.productoras||[]).find(p=>p.id===c?.productora_id);
-    let qrToksInv=[];try{if(inv)qrToksInv=await qrAsegurar("inv",inv);}catch(e){}
-    if(inv?.email) await sendEmail(inv.email,`¡Quedaste en la lista — ${ev?.name||""}!`,emailBdayAprobado(inv.nombre,c?.nombre+" "+c?.apellido,ev?.name||"",prod?.nombre||"Guestly",{precioH:ben?.precio_invitado_h||0,precioM:ben?.precio_invitado_m||0,genero:inv.genero||"",horaValidez:ben?.hora_validez||"",qrHtml:qrBloqueEmail(qrToksInv,inv.nombre)}));
+    const bdQR=qrCorreoOn(ev,"bday");
+    let qrToksInv=[];try{if(inv&&bdQR)qrToksInv=await qrAsegurar("inv",inv);}catch(e){}
+    if(inv?.email) await sendEmail(inv.email,`¡Quedaste en la lista — ${ev?.name||""}!`,emailBdayAprobado(inv.nombre,c?.nombre+" "+c?.apellido,ev?.name||"",prod?.nombre||"Guestly",{precioH:ben?.precio_invitado_h||0,precioM:ben?.precio_invitado_m||0,genero:inv.genero||"",horaValidez:ben?.hora_validez||"",qrHtml:bdQR?qrBloqueEmail(qrToksInv,inv.nombre):qrSinQREmail()}));
     toast("Invitado aprobado ✅","ok");closeModal();bdayVerInvitados(cid);
   };
   window.bdayRechazarInv=async(invId,cid)=>{
@@ -13833,7 +13839,7 @@ async function initBdayApp(){
           <div style="background:#fff;border-radius:14px;padding:20px;border:1px solid #e8e8e8">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
               <div style="font-size:13px;font-weight:700;color:#534AB7">🎁 ${ben?.nombre||"Tu beneficio"}</div>
-              <button onclick="bdayPubAbrirQR('me')" style="background:#111;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">🎟 Mi QR de ingreso</button>
+              ${qrCorreoOn(ev,"bday")?"":"<!--"}<button onclick="bdayPubAbrirQR('me')" style="background:#111;color:#fff;border:none;padding:7px 12px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer">🎟 Mi QR de ingreso</button>${qrCorreoOn(ev,"bday")?"":"-->"}
             </div>
             <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px">
               <div style="text-align:center;min-width:80px"><div id="bday-cnt-ap" style="font-size:28px;font-weight:800;color:#534AB7">${ap}</div><div style="color:#888;font-size:11px">aprobados</div></div>
@@ -13923,7 +13929,7 @@ async function initBdayApp(){
         </div>
         <div style="display:flex;gap:5px;align-items:center;flex-shrink:0">
           ${badge(inv.estado==="aprobado"?"✓ Aprobado":inv.estado==="rechazado"?"✕ Rechazado":"⏳ Pendiente",inv.estado==="aprobado"?"green":inv.estado==="rechazado"?"red":"amber")}
-          ${inv.estado==="aprobado"?`<button onclick="bdayPubAbrirQR('${inv.id}')" title="Ver / enviar su QR" style="background:#111;color:#fff;border:none;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">🎟 QR</button>`:""}
+          ${inv.estado==="aprobado"&&qrCorreoOn(ev,"bday")?`<button onclick="bdayPubAbrirQR('${inv.id}')" title="Ver / enviar su QR" style="background:#111;color:#fff;border:none;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">🎟 QR</button>`:""}
           ${!cerrada&&inv.estado==="pendiente"?`
             <button onclick="bdaySelfAprobar('${inv.id}')" style="background:#dcfce7;color:#166534;border:none;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">✓</button>
             <button onclick="bdaySelfRechazar('${inv.id}')" style="background:#fee2e2;color:#991b1b;border:none;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">✕</button>
@@ -13961,8 +13967,9 @@ async function initBdayApp(){
       await sbPatch("bday_invitados",`id=eq.${invId}`,{estado:"aprobado"});
       if(inv)inv.estado="aprobado";
       // Correo al invitado
-      let qrToksInv=[];try{if(inv)qrToksInv=await qrAsegurar("inv",inv);}catch(e){}
-      if(inv?.email) await sendEmail(inv.email,`¡Quedaste en la lista — ${ev?.name||""}!`,emailBdayAprobado(inv.nombre,c.nombre+" "+c.apellido,ev?.name||"",prod?.nombre||"",{precioH:ben?.precio_invitado_h||0,precioM:ben?.precio_invitado_m||0,genero:inv.genero||"",horaValidez:ben?.hora_validez||"",qrHtml:qrBloqueEmail(qrToksInv,inv.nombre)}));
+      const bdQR=qrCorreoOn(ev,"bday");
+      let qrToksInv=[];try{if(inv&&bdQR)qrToksInv=await qrAsegurar("inv",inv);}catch(e){}
+      if(inv?.email) await sendEmail(inv.email,`¡Quedaste en la lista — ${ev?.name||""}!`,emailBdayAprobado(inv.nombre,c.nombre+" "+c.apellido,ev?.name||"",prod?.nombre||"",{precioH:ben?.precio_invitado_h||0,precioM:ben?.precio_invitado_m||0,genero:inv.genero||"",horaValidez:ben?.hora_validez||"",qrHtml:bdQR?qrBloqueEmail(qrToksInv,inv.nombre):qrSinQREmail()}));
       document.getElementById("bday-inv-list").innerHTML=renderInvList();
       updateContadores();
       toast("Aprobado ✅","ok");
@@ -14737,16 +14744,21 @@ async function mostrarAmigos(evId){
     const listo=(titulo,yaEstaba)=>{const b=gen?amigosBen(cfg,gen):{ok:false};show(`<div class="pb-ok"><div class="ic">${yaEstaba?"🙌":"🎉"}</div><h2>${titulo}</h2>
       <p>${escH(nombre)}, estás en la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong>.</p>
       ${b.ok?`<div class="am-ben" style="text-align:left"><div><span>Tu beneficio</span><b>${b.txt}</b></div></div>`:benHtml}
-      <p style="margin-top:10px">En la puerta di que vienes en la Lista de Amigos y muestra tu carnet.</p></div>`);};
+      <p style="margin-top:10px">${qrCorreoOn(ev,"amigos")&&!yaEstaba?"Te enviamos tu QR de ingreso por correo: muéstralo en la puerta o en acreditación junto a tu carnet.":"En la puerta di que vienes en la Lista de Amigos y muestra tu carnet."}</p></div>`);};
     try{
       const prev=(await sbGet("amigos_inscritos",`evento_id=eq.${ev.id}&rut=eq.${encodeURIComponent(rutN)}&select=id`))[0];
       if(prev)return listo("¡Ya estabas inscrito!",true);
       const row={id:uid(),evento_id:ev.id,productora_id:ev.productora_id||null,nombre,apellido,rut:rutN,email,whatsapp:"+569"+wtsp,instagram:ig||null,fecha_nacimiento:fnac,genero:gen||null,created_at:new Date().toISOString(),...(cfg.instagram?{sigue_instagram:true}:{})};
-      try{await sbPost("amigos_inscritos",[row]);}
-      catch(e){
-        if(/duplicate|unique/i.test(e.message||""))return listo("¡Ya estabas inscrito!",true);
-        if(/sigue_instagram/.test(e.message||"")){delete row.sigue_instagram;await sbPost("amigos_inscritos",[row]);} // si aún no se agregó la columna
-        else throw e;
+      const amQR=qrCorreoOn(ev,"amigos");
+      if(amQR)row.qr_tokens=[{t:qrNuevoToken(),usado_at:null}];
+      for(let intento=0;intento<3;intento++){
+        try{await sbPost("amigos_inscritos",[row]);break;}
+        catch(e){
+          if(/duplicate|unique/i.test(e.message||""))return listo("¡Ya estabas inscrito!",true);
+          if(/sigue_instagram/.test(e.message||"")&&"sigue_instagram" in row){delete row.sigue_instagram;continue;} // si aún no se agregó la columna
+          if(/qr_tokens/.test(e.message||"")&&"qr_tokens" in row){delete row.qr_tokens;continue;}
+          throw e;
+        }
       }
       listo("¡Listo, estás en la lista!",false);
       const b=gen?amigosBen(cfg,gen):{ok:false};
@@ -14755,7 +14767,7 @@ async function mostrarAmigos(evId){
         <p>Quedaste inscrito en la <b>Lista de Amigos</b> de <b>${escH(ev.name)}</b>${fechaEvTxt?` (${fechaEvTxt}${ev.venue?" · "+escH(ev.venue):""})`:""}.</p>
         ${b.ok?`<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px"><b>Tu beneficio:</b> ${b.txt}</p>`:""}
         ${cfg.nota?`<p style="color:#555">${escH(cfg.nota)}</p>`:""}
-        <p>En la puerta di que vienes en la Lista de Amigos y muestra tu carnet.</p>
+        ${row.qr_tokens?qrBloqueEmail(row.qr_tokens,nombre):`<p>En la puerta di que vienes en la Lista de Amigos y muestra tu carnet.</p>`}
         <p style="color:#888;font-size:12px">${escH(prod?.nombre||"")} · Guestly</p></div>`).catch(()=>{});
     }catch(e){
       btn.disabled=false;btn.textContent="Inscribirme";
@@ -14814,6 +14826,7 @@ function amigosRender(){
     </div>`;};
   mc.innerHTML=`
     <div class="page-title">Lista de Amigos <span style="font-size:14px;color:var(--ink-4);font-weight:500">· ${escH(ev.name)}</span></div>
+    ${qrCorreoToggleHtml(ev,"amigos")}
     ${sols.length?`<div class="card" style="margin-bottom:14px;border-left:4px solid #f59e0b">
       <div class="sec-header"><div class="sec-title">Solicitudes de extranjeros — ${sols.length}</div><div style="font-size:12px;color:var(--ink-4)">Sin RUT chileno: entran a la lista solo si las apruebas</div></div>
       <div class="table-wrap"><table class="data-table"><thead><tr><th>Nombre</th><th>Documento</th><th>País</th><th>Nacimiento</th><th>WhatsApp</th><th>Instagram</th><th>Enviada</th><th></th></tr></thead><tbody>
@@ -14913,13 +14926,15 @@ window.amigosResolver=async(id,estado)=>{
   try{await log(estado==="aprobado"?"amigos_aprobar":"amigos_rechazar","amigos_inscritos",id,`Lista de Amigos · extranjero ${estado}: ${x.nombre} ${x.apellido||""} (${x.documento||""})`);}catch(e){}
   if(estado==="aprobado"&&x.email){
     const ev=(D.eventos||[]).find(e=>e.id===x.evento_id),cfg=D.amigos_cfg?.[x.evento_id],prod=(D.productoras||[]).find(p=>p.id===ev?.productora_id);
+    let toksA=[];if(qrCorreoOn(ev,"amigos")){try{toksA=await qrAsegurar("amigos",x);}catch(e){}}
     const b=x.genero?amigosBen(cfg,x.genero):{ok:false};
     sendEmail(x.email,`Estás en la Lista de Amigos · ${ev?.name||""}`,`<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;line-height:1.6;max-width:520px">
       <p style="font-size:18px;font-weight:bold;margin:0 0 10px">¡Hola ${escH(x.nombre)}!</p>
       <p>Tu solicitud fue <b>aprobada</b>: quedaste en la <b>Lista de Amigos</b> de <b>${escH(ev?.name||"")}</b>.</p>
       ${b.ok?`<p style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px 12px"><b>Tu beneficio:</b> ${b.txt}</p>`:""}
       ${cfg?.nota?`<p style="color:#555">${escH(cfg.nota)}</p>`:""}
-      <p>En la puerta di que vienes en la Lista de Amigos y muestra tu pasaporte o documento de identidad.</p>
+      ${toksA.length?qrBloqueEmail(toksA,x.nombre):""}
+      <p>${toksA.length?"Lleva también":"En la puerta di que vienes en la Lista de Amigos y muestra"} tu pasaporte o documento de identidad.</p>
       <p style="color:#888;font-size:12px">${escH(prod?.nombre||"")} · Guestly</p></div>`).catch(()=>{});
   }
   toast(estado==="aprobado"?"Aprobado: ya está en la Lista de Amigos":"Solicitud rechazada",estado==="aprobado"?"success":"warn");amigosRender();
@@ -15754,6 +15769,7 @@ async function qrAsegurar(tipo,ref){
     else if(tipo==="cf")await sbPatch("cf_ordenes",`id=eq.${obj.id}`,{qr_tokens:toks});
     else if(tipo==="cumple")await sbPatch("bday_cumpleaneros",`id=eq.${obj.id}`,{qr_tokens:toks});
     else if(tipo==="inv")await sbPatch("bday_invitados",`id=eq.${obj.id}`,{qr_tokens:toks});
+    else if(tipo==="amigos")await sbPatch("amigos_inscritos",`id=eq.${obj.id}`,{qr_tokens:toks});
     else if(tipo==="mesa"){if(!obj.id)obj.id=uid();await sbPatch("vip_tables",`id=eq.${ref.m.id}`,{perfiles:ref.m.perfiles});}
     else if(tipo==="mesa_extra"){if(!obj.id)obj.id=uid();await sbPatch("vip_tables",`id=eq.${ref.m.id}`,{solicitudes_pulseras:ref.m.solicitudes_pulseras});}
   }catch(e){
@@ -15771,6 +15787,7 @@ function qrResolverLocal(tok){
   for(const o of (D.cf_ordenes||[]))if(has(o))return{tipo:"cf",obj:o,i:idx(o)};
   for(const c of (D.bday_cumpleaneros||[]))if(has(c))return{tipo:"cumple",obj:c,i:0};
   for(const c of (D.bday_invitados||[]))if(has(c))return{tipo:"inv",obj:c,i:0};
+  for(const a of (D.amigos_inscritos||[]))if(has(a))return{tipo:"amigos",obj:a,i:0};
   for(const m of (D.vip_tables||[])){
     for(const p of (m.perfiles||[]))if(has(p))return{tipo:"mesa",obj:p,m,i:0};
     for(const l of (m.solicitudes_pulseras||[]))for(const pp of (l.personas||[]))if(has(pp))return{tipo:"mesa_extra",obj:pp,m,lote:l,i:0};
@@ -15786,10 +15803,11 @@ function qrDescribir(r){
   else if(r.tipo==="cumple"){const c=r.obj;const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);nombre=`${c.nombre||""} ${c.apellido||""}`.trim();origen="Cumpleañero/a";pulsera=ben?.pulsera||"";color="#854d0e";icono="🎂";}
   else if(r.tipo==="inv"){const i=r.obj;const c=(D.bday_cumpleaneros||[]).find(x=>x.id===i.cumpleanero_id);const ben=(D.bday_beneficios||[]).find(b=>b.id===c?.beneficio_id);nombre=`${i.nombre||""} ${i.apellido||""}`.trim();origen=`Cumpleaños de ${c?.nombre||""} ${c?.apellido||""}`.trim();pulsera=ben?.pulsera||"";color="#854d0e";icono="🎂";}
   else if(r.tipo==="mesa"||r.tipo==="mesa_extra"){const p=r.obj,m=r.m;nombre=`${p.nombre||p.name||""} ${p.apellido||""}`.trim();origen=`Mesa ${m.table_num}${m.section?" · "+m.section:""}${r.tipo==="mesa_extra"?" · pulsera extra":""}`;pulsera=pulseraDeMesa(m)||"";color="#0e7490";icono="🍾";}
+  if(r.tipo==="amigos"){const a=r.obj;nombre=`${a.nombre||""} ${a.apellido||""}`.trim();origen="Lista de Amigos"+(a.extranjero?" · Extranjero":"");pulsera="";color="#0f766e";icono="🤝";}
   const n=qrCantidad(r.tipo,r.obj);
   let rut="";
   if(r.tipo==="cf")rut=((D.cf_postulantes||[]).find(x=>x.id===r.obj.postulante_id)||{}).rut||"";
-  else rut=r.obj.rut||"";
+  else rut=r.obj.rut||r.obj.documento||"";
   return{nombre:nombre||"(sin nombre)",origen,pulsera:pulsera||PULSERA_DEFAULT,color,icono,evId,n,k:r.i+1,ev,rut};
 }
 // ¿Hasta cuándo es válido este ticket? Devuelve {hasta:Date, txt, caducado} o null si no tiene límite
@@ -15933,6 +15951,7 @@ async function qrRefrescar(r){
     else if(r.tipo==="cf")f=await fresco("cf_ordenes",r.obj.id);
     else if(r.tipo==="cumple")f=await fresco("bday_cumpleaneros",r.obj.id);
     else if(r.tipo==="inv")f=await fresco("bday_invitados",r.obj.id);
+    else if(r.tipo==="amigos")f=await fresco("amigos_inscritos",r.obj.id);
     else if(r.tipo==="mesa"||r.tipo==="mesa_extra"){const m=await fresco("vip_tables",r.m.id);if(m){Object.assign(r.m,m);return true;}return false;}
     if(f){Object.assign(r.obj,f);return true;}
   }catch(e){}
@@ -15964,6 +15983,7 @@ window.qrProcesarToken=async function(tok,manual,forzar){
   try{
     let r=qrResolverLocal(tok);
     if(!r&&window._valModo){qrMostrarResultado("warn","Buscando…","Actualizando datos del evento");try{await valRecargarDatos();}catch(e){}r=qrResolverLocal(tok);}
+    if(!r){try{const am=await sbGet("amigos_inscritos",`qr_tokens=cs.${encodeURIComponent(JSON.stringify([{t:tok}]))}`);if(am[0]){D.amigos_inscritos=(D.amigos_inscritos||[]).filter(x=>x.id!==am[0].id).concat(am);r=qrResolverLocal(tok);}}catch(e){}}
     if(!r)return qrMostrarResultado("err","QR no encontrado",window._valModo?"No es una entrada de este evento. Envía a la persona a la acreditación con su carnet.":"No está en ninguna lista de este evento. Busca a la persona por nombre o RUT en la lista.");
     if(await qrRefrescar(r))r=qrResolverLocal(tok)||r; // estado al segundo: si otra puerta ya lo validó, se ve aquí
     const d=qrDescribir(r);
@@ -16002,6 +16022,16 @@ window.qrProcesarToken=async function(tok,manual,forzar){
       return qrMostrarResultado("ok",fueraH?"VALIDADA FUERA DE HORARIO":"ENTRADA VALIDADA",qrFicha(d)+`<div style="font-size:12px;opacity:.85">`+sub+`</div>`+aviso+(fueraH?`<br>Quedó registrado como ingreso fuera de horario (límite ${venc.txt}).`:""));
     }
     if(r.tipo==="cumple"){await bdayCheckinCumple(r.obj.id);programarRenderSuave?.();return qrMostrarResultado("ok","ENTRADA VALIDADA",qrFicha(d)+`<div style="font-size:12px;opacity:.85">`+sub+`</div>`);}
+    if(r.tipo==="amigos"){
+      const a=r.obj;
+      if(!amigosEnLista(a))return qrMostrarResultado("err",`${d.nombre} — NO APROBADO`,`${sub}<br>Su solicitud no está aprobada.`);
+      if(!a.genero)return qrMostrarResultado("warn",`${d.nombre} — falta definir género`,`${sub}<br>Ingrésalo desde Acreditación, pestaña Lista de Amigos, para calcular su beneficio.`);
+      if(!D.amigos_cfg?.[a.evento_id])await amigosCargarEvento(a.evento_id);
+      await amigosCheckin(a.id);
+      if(!a.llego)return qrMostrarResultado("err","No se pudo registrar",d.nombre);
+      programarRenderSuave?.();
+      return qrMostrarResultado("ok","ENTRADA VALIDADA",qrFicha(d)+`<div style="font-size:12px;opacity:.85">`+sub+`</div><div style="font-size:15px;font-weight:800;margin-top:6px">${escH(a.cobro||"")}</div>`);
+    }
     if(r.tipo==="inv"){await bdayCheckinInv(r.obj.id);programarRenderSuave?.();return qrMostrarResultado("ok","ENTRADA VALIDADA",qrFicha(d)+`<div style="font-size:12px;opacity:.85">`+sub+`</div>`);}
     if(r.tipo==="mesa"||r.tipo==="mesa_extra"){
       const p=r.obj,m=r.m;
@@ -16019,6 +16049,36 @@ window.qrProcesarToken=async function(tok,manual,forzar){
   finally{_qrProcesando=false;}
 };
 
+// ── Envío de QR por correo (por evento): Close Friends, Cumpleaños y Lista de Amigos ──
+const QR_CORREO_DEF={cf:true,bday:true,amigos:false}; // lo que pasaba antes de existir la opción
+function qrCorreoOn(ev,mod){const c=ev?.qr_correo;return c&&typeof c[mod]==="boolean"?c[mod]:QR_CORREO_DEF[mod];}
+function qrCorreoTxt(on){return on
+  ?"Activado: el correo trae su QR y dice que con ese QR ingresa al evento, mostrándolo en la puerta o en acreditación junto a su carnet."
+  :"Desactivado: el correo solo confirma que está en la lista y que debe presentar su carnet en la puerta o en acreditación.";}
+function qrCorreoToggleHtml(ev,mod){
+  if(!ev)return "";const on=qrCorreoOn(ev,mod);
+  return `<div class="card" style="margin-bottom:14px;padding:14px 16px">
+    <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
+      <input type="checkbox" ${on?"checked":""} onchange="qrCorreoSet('${ev.id}','${mod}',this.checked)" style="margin-top:3px;width:18px;height:18px">
+      <span><b>Enviar QR de ingreso por correo</b> <span style="font-size:12px;color:var(--ink-4)">· ${escH(ev.name||"")}</span>
+      <div id="qrc-d-${mod}-${ev.id}" style="font-size:12px;color:var(--ink-3);margin-top:3px;line-height:1.5">${qrCorreoTxt(on)}</div></span>
+    </label></div>`;
+}
+window.qrCorreoSet=async(evId,mod,on)=>{
+  const ev=(D.eventos||[]).find(e=>e.id===evId);if(!ev)return;
+  const nv={...(ev.qr_correo||{}),[mod]:on};
+  const d=document.getElementById(`qrc-d-${mod}-${evId}`);
+  try{await sbPatch("eventos",`id=eq.${evId}`,{qr_correo:nv});ev.qr_correo=nv;if(d)d.textContent=qrCorreoTxt(on);toast(on?"Se enviará el QR por correo":"Ya no se envía QR: solo el aviso de que está en la lista","ok");}
+  catch(e){toast(/qr_correo/.test(e.message||"")?"Falta correr supabase/sql-qr-correo.sql en Supabase":"No se pudo guardar: "+e.message,"error");goView(CURRENT_VIEW);}
+};
+// Aviso para correos sin QR
+function qrSinQREmail(){
+  return `<div style="margin:20px 0 6px;background:#f4f4f6;border-radius:12px;padding:14px 16px;text-align:center;font-family:Arial,sans-serif">
+    <div style="font-size:14px;font-weight:700;color:#1a1a1a">Ya estás en la lista</div>
+    <div style="font-size:13px;color:#555;margin-top:6px;line-height:1.6">El día del evento presenta tu <b>carnet de identidad</b> en la puerta o en acreditación. Te buscaremos por tu nombre y RUT.</div>
+  </div>`;
+}
+
 // ── Bloques de QR para correos (imágenes vía API, los correos no ejecutan JS) ──
 function qrBloqueEmail(toks,nombre){
   if(!toks||!toks.length)return "";
@@ -16030,7 +16090,8 @@ function qrBloqueEmail(toks,nombre){
       <div style="font-size:11px;color:#888;font-family:monospace">${t.t}</div>
       <a href="${qrLink(t.t)}" style="font-size:11px;color:#534AB7;font-weight:600;text-decoration:none">Abrir entrada digital →</a>
     </div>`).join("")}
-    <div style="font-size:11px;color:#888;margin-top:8px;line-height:1.5">Guarda una captura del QR o abre el link antes de llegar.<br>Si no tienes señal o no lo encuentras, igual puedes acreditarte por lista con tu carnet.</div>
+    <div style="font-size:12px;color:#1a1a1a;margin-top:10px;line-height:1.5;font-weight:600">Con este QR puedes ingresar al evento: muéstralo en la puerta o en acreditación junto a tu carnet.</div>
+    <div style="font-size:11px;color:#888;margin-top:6px;line-height:1.5">Guarda una captura del QR o abre el link antes de llegar.<br>Si no tienes señal o no lo encuentras, igual puedes acreditarte por lista con tu carnet.</div>
   </div>`;
 }
 
@@ -16066,6 +16127,7 @@ function correoEntradaTicket(o){
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="50%" style="padding:14px 0 0">${lbl("Titular").replace("margin:10px","margin:0")}${val(e(o.nombre||""))}</td><td width="50%" align="right" valign="bottom" style="padding:14px 0 0"><p style="margin:0;${M}font-size:11px;letter-spacing:2px;color:#3A3A40">GUESTLY</p></td></tr></table>
 <p style="margin:0 0 16px;font-size:0;line-height:0">&nbsp;</p></td></tr>
 ${(o.toks||[]).map(stub).join("")}
+${o.sinQR?`<tr><td style="padding:6px 24px 20px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:#13261B;border:1px solid #1E4D32;border-radius:14px;padding:16px 18px;text-align:center"><p style="margin:0;${F}font-size:15px;font-weight:800;color:#2BE07B">Ya estás en la lista</p><p style="margin:6px 0 0;${F}font-size:13px;line-height:19px;color:#D4D4D8">El día del evento presenta tu carnet de identidad en la puerta o en acreditación. Te buscaremos por tu nombre y RUT.</p></td></tr></table></td></tr>`:""}
 <tr><td style="font-size:0;line-height:0;height:6px">&nbsp;</td></tr>
 </table></td></tr>
 <tr><td align="center" style="padding:10px 0 0"><table role="presentation" class="gl-t" width="400" cellpadding="0" cellspacing="0" border="0" style="width:400px;max-width:100%;background:#FFFFFF;border-radius:16px"><tr><td style="padding:18px 22px 16px"><p style="margin:0 0 8px;${F}font-size:11px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:#8A8A90">Resumen</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas.map(x=>fila(x[0],x[1])).join("")}</table></td></tr></table></td></tr>
@@ -16088,11 +16150,12 @@ async function mostrarEntradaQR(tok){
   const cs=encodeURIComponent(JSON.stringify([{t:tok}]));
   let r=null;
   try{
-    const [ent,cf,cum,inv,mp,me]=await Promise.all([
+    const [ent,cf,cum,inv,am,mp,me]=await Promise.all([
       sbGet("acc_entries",`qr_tokens=cs.${cs}`).catch(()=>[]),
       sbGet("cf_ordenes",`qr_tokens=cs.${cs}`).catch(()=>[]),
       sbGet("bday_cumpleaneros",`qr_tokens=cs.${cs}`).catch(()=>[]),
       sbGet("bday_invitados",`qr_tokens=cs.${cs}`).catch(()=>[]),
+      sbGet("amigos_inscritos",`qr_tokens=cs.${cs}`).catch(()=>[]),
       sbGet("vip_tables",`perfiles=cs.${encodeURIComponent(JSON.stringify([{qr_tokens:[{t:tok}]}]))}`).catch(()=>[]),
       sbGet("vip_tables",`solicitudes_pulseras=cs.${encodeURIComponent(JSON.stringify([{personas:[{qr_tokens:[{t:tok}]}]}]))}`).catch(()=>[]),
     ]);
@@ -16102,6 +16165,7 @@ async function mostrarEntradaQR(tok){
     else if(cf[0]){D.cf_ordenes=cf;r={tipo:"cf",obj:cf[0],i:idx(cf[0])};}
     else if(cum[0]){D.bday_cumpleaneros=cum;r={tipo:"cumple",obj:cum[0],i:0};}
     else if(inv[0]){D.bday_invitados=inv;r={tipo:"inv",obj:inv[0],i:0};}
+    else if(am[0]){D.amigos_inscritos=am;r={tipo:"amigos",obj:am[0],i:0};}
     else if(mp[0]){const m=mp[0];const p=(m.perfiles||[]).find(has);D.vip_tables=mp;r={tipo:"mesa",obj:p,m,i:0};}
     else if(me[0]){const m=me[0];let pp=null,lote=null;for(const l of (m.solicitudes_pulseras||[])){const f=(l.personas||[]).find(has);if(f){pp=f;lote=l;break;}}D.vip_tables=me;r={tipo:"mesa_extra",obj:pp,m,lote,i:0};}
     if(!r||!r.obj)return fallo();
@@ -16493,7 +16557,7 @@ async function valRecargarDatos(){
   const pid=_valDatos.productora_id;
   await loadAll(pid);currentEvId=_valDatos.evento_id;
   D._cfLoaded=false;D._bdayLoaded=false;
-  await Promise.all([loadCF(pid).catch(()=>{}),loadBday(pid).catch(()=>{})]);
+  await Promise.all([loadCF(pid).catch(()=>{}),loadBday(pid).catch(()=>{}),amigosCargarEvento(_valDatos.evento_id).catch(()=>{})]);
 }
 async function valIniciar(d){
   _valDatos=d;window._valModo=true;
