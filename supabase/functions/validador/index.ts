@@ -3,11 +3,13 @@
 // El validador NO tiene cuenta. Entra con:
 //   1) el CÓDIGO DEL EVENTO (6 dígitos, fijo y único, se genera solo)
 //   2) el PIN dinámico (6 dígitos, cambia cada 12 horas: a las 06:00 y a las 18:00 hora de Chile)
+//      Hay dos PIN por evento: el del VALIDADOR QR (solo escanea) y el de ACREDITACIÓN (jefe de acreditación:
+//      busca personas, agrega walk-ins, ve aforo). El PIN que se usa decide en qué modo entra.
 //   3) su nombre (queda registrado en cada QR que valida)
 // El código y el PIN los ve el productor en el dashboard del evento.
 //
-//   POST { accion: "pin", evento_id, auth: { email, pass } | { email, tok } }  → { codigo, pin, cambia_at }  (solo admins)
-//   POST { accion: "entrar", codigo, pin, nombre }                              → { token, evento, ... }
+//   POST { accion: "pin", evento_id, auth: { email, pass } | { email, tok } }  → { codigo, pin, pin_acr, cambia_at }  (solo admins)
+//   POST { accion: "entrar", codigo, pin, nombre }                              → { token, modo, evento, ... }
 //   POST { accion: "sesion", token }                                            → { evento, ... }
 //   POST { accion: "salir", token }
 //
@@ -45,9 +47,9 @@ function ventana(d = new Date()) {
   const cambia = (idx + 1) * H12 + CORTE_H * 3600e3 - off; // UTC real del próximo cambio
   return { idx, cambia_at: new Date(cambia).toISOString() };
 }
-async function pinDe(eventoId: string, idx: number) {
+async function pinDe(eventoId: string, idx: number, modo = "validador") {
   const key = await crypto.subtle.importKey("raw", enc.encode(SB_SERVICE + ":validador"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${eventoId}:${idx}`)));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(modo === "acreditacion" ? `${eventoId}:${idx}:acr` : `${eventoId}:${idx}`)));
   const n = ((sig[0] << 24) | (sig[1] << 16) | (sig[2] << 8) | sig[3]) >>> 0;
   return String(n % 1000000).padStart(6, "0");
 }
@@ -100,11 +102,11 @@ async function pin(body: any) {
   if (!(await esAdminDe(body?.auth, ev.productora_id))) return json({ error: "Sin permiso" }, 403);
   const codigo = await codigoDeEvento(ev);
   const v = ventana();
-  return json({ codigo, pin: await pinDe(ev.id, v.idx), cambia_at: v.cambia_at });
+  return json({ codigo, pin: await pinDe(ev.id, v.idx), pin_acr: await pinDe(ev.id, v.idx, "acreditacion"), cambia_at: v.cambia_at });
 }
 
-const datosEvento = (ev: any, nombre: string, expira: string) => ({
-  evento_id: ev.id, productora_id: ev.productora_id, evento: ev.name, fecha: ev.date, lugar: ev.venue || "", nombre, expira_at: expira,
+const datosEvento = (ev: any, nombre: string, expira: string, modo = "validador") => ({
+  evento_id: ev.id, productora_id: ev.productora_id, evento: ev.name, fecha: ev.date, lugar: ev.venue || "", nombre, expira_at: expira, modo,
 });
 
 async function entrar(body: any) {
@@ -117,15 +119,24 @@ async function entrar(body: any) {
   if (fallos.length >= MAX_FALLOS) return json({ error: "Demasiados intentos. Espera unos minutos." }, 429);
   const ev = (await dbGet("eventos", `codigo_validador=eq.${codigo}&select=id,productora_id,name,date,venue`))[0];
   const v = ventana();
-  // Se acepta el PIN actual y el anterior (por si cambió justo mientras lo dictaban)
-  const ok = ev && p.length === 6 && (p === await pinDe(ev.id, v.idx) || p === await pinDe(ev.id, v.idx - 1));
-  if (!ok) {
+  // Se acepta el PIN actual y el anterior (por si cambió justo mientras lo dictaban). El PIN decide el modo.
+  let modo = "";
+  if (ev && p.length === 6) {
+    if (p === await pinDe(ev.id, v.idx) || p === await pinDe(ev.id, v.idx - 1)) modo = "validador";
+    else if (p === await pinDe(ev.id, v.idx, "acreditacion") || p === await pinDe(ev.id, v.idx - 1, "acreditacion")) modo = "acreditacion";
+  }
+  if (!modo) {
     await dbPost("validador_intentos", { id: crypto.randomUUID(), codigo, created_at: new Date().toISOString() });
     return json({ error: ev ? "PIN incorrecto. Pídele el PIN vigente al productor." : "No existe un evento con ese código" }, 400);
   }
   const token = tokenNuevo(), expira = finSesion(ev.date);
-  await dbPost("validador_sesiones", { token_hash: await sha(token), evento_id: ev.id, nombre, created_at: new Date().toISOString(), expira_at: expira });
-  return json({ ok: true, token, ...datosEvento(ev, nombre, expira) });
+  const fila: any = { token_hash: await sha(token), evento_id: ev.id, nombre, created_at: new Date().toISOString(), expira_at: expira, modo };
+  try { await dbPost("validador_sesiones", fila); }
+  catch (e) {
+    if (modo === "acreditacion") return json({ error: "Falta activar el acceso de acreditación (SQL pendiente). Avísale al productor." }, 400);
+    delete fila.modo; await dbPost("validador_sesiones", fila); // si aún no existe la columna "modo"
+  }
+  return json({ ok: true, token, ...datosEvento(ev, nombre, expira, modo) });
 }
 
 async function sesion(body: any) {
@@ -135,7 +146,7 @@ async function sesion(body: any) {
   if (!s) return json({ error: "Sesión vencida" }, 401);
   const ev = (await dbGet("eventos", `id=eq.${s.evento_id}&select=id,productora_id,name,date,venue`))[0];
   if (!ev) return json({ error: "Evento no encontrado" }, 401);
-  return json({ ok: true, ...datosEvento(ev, s.nombre, s.expira_at) });
+  return json({ ok: true, ...datosEvento(ev, s.nombre, s.expira_at, s.modo || "validador") });
 }
 
 async function salir(body: any) {

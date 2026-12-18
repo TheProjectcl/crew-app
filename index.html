@@ -1858,6 +1858,7 @@ function iniciarInactividad(){
 }
 
 function doLogout(){
+  if(window._acrSinUsuario)return valSalir();
   if(CU)log("logout","user",CU.id,"Logout");
   try{const t=JSON.parse(localStorage.getItem("crew-session")||"{}").tok;if(t)fetch(`${SB_URL}/functions/v1/login-codigo`,{method:"POST",headers:{"Content-Type":"application/json",apikey:SB_KEY,Authorization:"Bearer "+SB_KEY},body:JSON.stringify({accion:"salir",token:t})}).catch(()=>{});}catch(e){}
   // Limpiar sesión guardada
@@ -15984,7 +15985,7 @@ window.qrProcesarToken=async function(tok,manual,forzar){
     let r=qrResolverLocal(tok);
     if(!r&&window._valModo){qrMostrarResultado("warn","Buscando…","Actualizando datos del evento");try{await valRecargarDatos();}catch(e){}r=qrResolverLocal(tok);}
     if(!r){try{const am=await sbGet("amigos_inscritos",`qr_tokens=cs.${encodeURIComponent(JSON.stringify([{t:tok}]))}`);if(am[0]){D.amigos_inscritos=(D.amigos_inscritos||[]).filter(x=>x.id!==am[0].id).concat(am);r=qrResolverLocal(tok);}}catch(e){}}
-    if(!r)return qrMostrarResultado("err","QR no encontrado",window._valModo?"No es una entrada de este evento. Envía a la persona a la acreditación con su carnet.":"No está en ninguna lista de este evento. Busca a la persona por nombre o RUT en la lista.");
+    if(!r)return qrMostrarResultado("err","QR no encontrado",window._valModo&&!window._acrSinUsuario?"No es una entrada de este evento. Envía a la persona a la acreditación con su carnet.":"No está en ninguna lista de este evento. Busca a la persona por nombre o RUT en la lista.");
     if(await qrRefrescar(r))r=qrResolverLocal(tok)||r; // estado al segundo: si otra puerta ya lo validó, se ve aquí
     const d=qrDescribir(r);
     if(d.evId&&currentEvId&&d.evId!==currentEvId)return qrMostrarResultado("err","Es de otro evento",`${d.nombre} · este QR corresponde a <strong>${d.ev?.name||"otro evento"}</strong>.`);
@@ -16536,24 +16537,28 @@ function valChipDashboard(evId){
   const hora=v.cambia_at?new Date(v.cambia_at).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false}):"";
   return `<span id="val-chip-${evId}" style="display:inline-flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-left:auto">
     <span style="font-size:11px;font-weight:700;color:#13894A">VALIDADOR QR</span>
-    ${caja("CÓDIGO EVENTO",v.codigo||"······")}${caja("PIN",v.pin||"······")}
-    ${hora?`<span style="font-size:10px;color:#888">PIN cambia<br>a las ${hora}</span>`:""}
-    <button class="btn" style="font-size:11px;padding:4px 10px" onclick="valCompartir('${evId}')" ${v.pin?"":"disabled"}>Compartir</button>
+    ${caja("CÓDIGO EVENTO",v.codigo||"······")}${caja("PIN VALIDADOR",v.pin||"······")}${v.pin_acr?caja("PIN ACREDITACIÓN",v.pin_acr):""}
+    ${hora?`<span style="font-size:10px;color:#888">PIN cambian<br>a las ${hora}</span>`:""}
+    <span style="display:inline-flex;flex-direction:column;gap:4px">
+      <button class="btn" style="font-size:11px;padding:4px 10px" onclick="valCompartir('${evId}','validador')" ${v.pin?"":"disabled"}>Compartir validador</button>
+      ${v.pin_acr?`<button class="btn" style="font-size:11px;padding:4px 10px" onclick="valCompartir('${evId}','acreditacion')">Compartir acreditación</button>`:""}
+    </span>
   </span>`;
 }
 async function valCargarPin(evId){
   let ses={};try{ses=JSON.parse(localStorage.getItem("crew-session")||"{}");}catch(e){}
   try{
     const j=await valPost({accion:"pin",evento_id:evId,auth:{email:ses.email||CU?.email,pass:ses.pass,tok:ses.tok}});
-    _valPin[evId]={codigo:j.codigo,pin:j.pin,cambia_at:j.cambia_at};
+    _valPin[evId]={codigo:j.codigo,pin:j.pin,pin_acr:j.pin_acr||"",cambia_at:j.cambia_at};
     const e=D.eventos.find(x=>x.id===evId);if(e)e.codigo_validador=j.codigo;
   }catch(e){_valPin[evId]={error:e.sinFuncion?"falta instalar la función":/columna|column|codigo_validador/i.test(e.message)?"falta correr el SQL":e.message};}
   if(CURRENT_VIEW==="dashboard"&&currentEvId===evId){const el=document.getElementById("val-chip-"+evId);const tmp=document.createElement("div");tmp.innerHTML=valChipDashboard(evId);if(el&&tmp.firstElementChild)el.replaceWith(tmp.firstElementChild);else VIEWS.dashboard();}
 }
-function valCompartir(evId){
+function valCompartir(evId,modo){
   const v=_valPin[evId],ev=D.eventos.find(e=>e.id===evId);if(!v?.pin)return;
   const hora=new Date(v.cambia_at).toLocaleString("es-CL",{weekday:"short",hour:"2-digit",minute:"2-digit",hour12:false});
-  const txt=`Validador QR — ${ev?.name||""}\nEntra a: guestly.cl/validar\nCódigo del evento: ${v.codigo}\nPIN: ${v.pin} (válido hasta ${hora})`;
+  const acr=modo==="acreditacion"&&v.pin_acr;
+  const txt=`${acr?"Acreditación":"Validador QR"} — ${ev?.name||""}\nEntra a: guestly.cl/validar\nCódigo del evento: ${v.codigo}\nPIN: ${acr?v.pin_acr:v.pin} (válido hasta ${hora})`;
   if(navigator.share){navigator.share({text:txt}).catch(()=>{});return;}
   navigator.clipboard?.writeText(txt).then(()=>toast("✓ Copiado. Pégalo en el WhatsApp del equipo de puerta","success")).catch(()=>prompt("Copia este texto:",txt));
 }
@@ -16587,14 +16592,14 @@ async function mostrarValidadorQR(){
   w.innerHTML=valEstilos()+`<div class="val-wrap"><div class="val-top">${glLogo("neg",22,"margin:0 auto")}<p>VALIDADOR QR</p></div><div style="text-align:center;color:#888;padding:30px">Cargando…</div></div>`;
   let tok=null;try{tok=JSON.parse(localStorage.getItem("gl-validador")||"{}").token;}catch(e){}
   if(tok){
-    try{const d=await valPost({accion:"sesion",token:tok});return valIniciar({...d,token:tok});}
+    try{const d=await valPost({accion:"sesion",token:tok});return d.modo==="acreditacion"?acrIniciar({...d,token:tok}):valIniciar({...d,token:tok});}
     catch(e){if(e.status===401){try{localStorage.removeItem("gl-validador");}catch(_){}}else{return valPantallaEntrada(e.message);}}
   }
   valPantallaEntrada();
 }
 function valPantallaEntrada(err){
   const w=document.getElementById("val-app");
-  w.innerHTML=valEstilos()+`<div class="val-wrap"><div class="val-top">${glLogo("neg",22,"margin:0 auto")}<p>VALIDADOR QR</p></div>
+  w.innerHTML=valEstilos()+`<div class="val-wrap"><div class="val-top">${glLogo("neg",22,"margin:0 auto")}<p>VALIDADOR QR · ACREDITACIÓN</p></div>
     <div class="val-card" id="val-paso1">
       <div style="font-size:15px;font-weight:700">Ingresa el código del evento</div>
       <div style="font-size:12px;color:#888;margin-top:4px">Te lo entrega el productor. Son 6 números.</div>
@@ -16614,11 +16619,12 @@ async function valPaso2(){
     <div style="font-size:11px;color:#2BE07B;letter-spacing:1px;font-weight:700">EVENTO</div>
     <div style="font-size:17px;font-weight:700;margin-top:4px">${escH(ev.name)}</div>
     <div style="font-size:12px;color:#888">${escH(fecha)}${ev.venue?" · "+escH(ev.venue):""}</div>
-    <label class="val-lbl">PIN de acceso (6 números, te lo da el productor)</label>
+    <label class="val-lbl">PIN de acceso (6 números, te lo da el productor: de validador o de acreditación)</label>
     <input class="val-in val-big" id="val-pin" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6)">
     <label class="val-lbl">Tu nombre</label>
     <input class="val-in" id="val-nom" placeholder="Nombre y apellido" autocomplete="name" onkeydown="if(event.key==='Enter')valEntrar('${cod}')">
-    <button class="val-btn" id="val-btn" onclick="valEntrar('${cod}')">Entrar a validar</button>
+    <button class="val-btn" id="val-btn" onclick="valEntrar('${cod}')">Entrar</button>
+    <div style="font-size:11px;color:#777;margin-top:10px;text-align:center;line-height:1.5">Con el PIN de validador entras a escanear QR. Con el PIN de acreditación entras a la acreditación completa.</div>
     <button class="val-link" onclick="valPantallaEntrada()">← Cambiar código del evento</button>
     <div class="val-err" id="val-err"></div>
   </div>`;
@@ -16632,8 +16638,8 @@ async function valEntrar(cod){
   try{
     const d=await valPost({accion:"entrar",codigo:cod,pin,nombre:nom});
     try{localStorage.setItem("gl-validador",JSON.stringify({token:d.token}));}catch(e){}
-    valIniciar(d);
-  }catch(e){err.textContent=e.message;b.disabled=false;b.textContent="Entrar a validar";}
+    if(d.modo==="acreditacion")acrIniciar(d);else valIniciar(d);
+  }catch(e){err.textContent=e.message;b.disabled=false;b.textContent="Entrar";}
 }
 async function valRecargarDatos(){
   const pid=_valDatos.productora_id;
@@ -16671,6 +16677,24 @@ async function valIniciar(d){
   valPintarHist();
   qrArrancarCamara();
 }
+// ── Acreditación sin usuario (código del evento + PIN de acreditación): app de puerta del jefe de acreditación, solo para ese evento ──
+async function acrIniciar(d){
+  _valDatos=d;window._valModo=true;window._acrSinUsuario=true;
+  CU={id:null,name:`${d.nombre} (Acreditación)`,role:"door_chief",productora_id:d.productora_id,email:""};
+  currentEvId=d.evento_id;
+  const w=document.getElementById("val-app");
+  if(w)w.innerHTML=valEstilos()+`<div style="text-align:center;color:#888;padding:60px 20px">Cargando ${escH(d.evento)}…</div>`;
+  try{await valRecargarDatos();}catch(e){}
+  D.eventos=(D.eventos||[]).filter(e=>e.id===d.evento_id);   // solo ve su evento
+  CP=(D.productoras||[]).find(p=>p.id===d.productora_id)||CP;
+  if(w)w.remove();
+  const ma=document.getElementById("mob-app");if(ma)ma.style.display="";
+  document.querySelectorAll("#mob-app [onclick='abrirMiCuenta()']").forEach(b=>b.style.display="none");
+  try{initMobApp();}catch(e){console.error(e);}
+  const sel=document.getElementById("mob-evento-sel");if(sel)sel.disabled=true;
+  const lbl=document.getElementById("mob-role-label");if(lbl)lbl.textContent=`ACREDITACIÓN · ${d.nombre}`.toUpperCase();
+  try{iniciarRealtime?.();}catch(e){}
+}
 function valRegistrarResultado(tipo,titulo,detalle){
   if(tipo==="warn"&&titulo==="Buscando…")return;
   if(tipo==="ok")_valCuenta.ok++;else if(tipo==="err"||tipo==="usado")_valCuenta.rech++;else return;
@@ -16685,7 +16709,7 @@ function valPintarHist(){
   el.innerHTML=_valHist.length?`<div style="font-size:11px;color:#888;letter-spacing:1px;margin-bottom:6px">ÚLTIMOS</div>`+_valHist.map(h=>`<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:8px 0;border-top:1px solid #1c1c1c"><span style="color:${h.tipo==="ok"?"#2BE07B":h.tipo==="usado"?"#F97316":"#f87171"};font-weight:600">${h.tipo==="ok"?"Validado":h.tipo==="usado"?"Ya validado":"Rechazado"}</span><span style="flex:1;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escH(h.nombre||h.titulo)}</span><span style="color:#666">${h.at.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false})}</span></div>`).join(""):"";
 }
 async function valSalir(){
-  if(!confirm("¿Salir del validador? Para volver a entrar necesitarás el código y el PIN."))return;
+  if(!confirm(`¿Salir ${window._acrSinUsuario?"de la acreditación":"del validador"}? Para volver a entrar necesitarás el código y el PIN.`))return;
   let tok=null;try{tok=JSON.parse(localStorage.getItem("gl-validador")||"{}").token;localStorage.removeItem("gl-validador");sessionStorage.removeItem("gl-val-cuenta");}catch(e){}
   qrDetenerScanner();
   if(tok)valPost({accion:"salir",token:tok}).catch(()=>{});
