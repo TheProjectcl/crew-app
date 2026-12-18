@@ -12866,7 +12866,6 @@ VIEWS["bday-beneficios"] = async()=>{
         <div style="display:flex;gap:8px;flex-wrap:wrap">${fuentes.length&&bens.length?`<button class="btn" onclick="bdayImportarModal()">⬇ Importar de otro evento</button>`:""}<button class="btn btn-primary" onclick="bdayNuevoBeneficio()">+ Nuevo beneficio</button></div>
       </div>
       <div style="font-size:12px;color:#888;margin-bottom:16px">Estos beneficios son solo de este evento. Al crear o replicar un evento se copian solos los del evento anterior, y aquí los ajustas.</div>
-      ${qrCorreoToggleHtml(evB,"bday")}
       ${!bens.length?`<div class="card" style="text-align:center;padding:28px">
           <div style="font-size:15px;font-weight:700;margin-bottom:6px">Este evento aún no tiene beneficios</div>
           ${fuentes.length?`<div style="font-size:13px;color:#666;margin-bottom:12px">Cópialos de un evento anterior y después ajústalos si quieres:</div>
@@ -13149,6 +13148,7 @@ VIEWS["bday-cumpleaneros"] = async()=>{
           <button class="btn btn-primary" onclick="bdayNuevoCumple()">+ Registrar cumpleañero</button>
         </div>
       </div>
+      ${(()=>{const evQ=D.eventos.find(e=>e.id===(EV_DENTRO||(fv!=="todos"?fv:"")));return evQ?qrCorreoToggleHtml(evQ,"bday"):`<div style="font-size:12px;color:var(--ink-4);margin-bottom:12px">Elige un evento para activar el QR por correo o reenviar QR y recordatorio.</div>`;})()}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:center">
         <select id="bday-ev-sel" class="form-input" style="max-width:260px;margin:0;font-size:13px;padding:6px 10px">
           <option value="todos">Todos los eventos</option>
