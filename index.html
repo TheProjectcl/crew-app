@@ -14725,12 +14725,14 @@ async function mostrarAmigos(evId){
       if(cfg?.cupo)nIns=(await sbGet("amigos_inscritos",`evento_id=eq.${ev.id}&select=id`).catch(()=>[])).length;
     }
   }catch(e){}
-  const fin=(ic,t,p)=>show(`<div class="pb-ok"><div class="ic">${ic}</div><h2>${t}</h2><p>${p}</p></div>`);
+  const fin=(ic,t,p,extra="")=>show(`<div class="pb-ok"><div class="ic">${ic}</div><h2>${t}</h2><p>${p}</p>${extra}</div>`);
   if(!ev||["archived","cancelled"].includes(ev.status))return fin("😕","Link no válido","Este link de inscripción no existe o el evento ya no está disponible.");
   const hoy=new Date().toLocaleDateString("en-CA");
   if(ev.date&&ev.date<hoy)return fin("🕐","Evento finalizado",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> ya cerró.`);
-  if(!cfg||cfg.activo===false)return fin("🔒","Inscripciones cerradas",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> no está abierta.`);
-  if(cfg.cupo&&nIns>=cfg.cupo)return fin("🙌","Lista llena",`Se completaron los cupos de la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong>.`);
+  const tkUrl=amigosLinkOk(cfg?.link_ticketera);
+  const tkBtn=tkUrl?`<a href="${escH(tkUrl)}" rel="noopener" style="display:block;margin-top:18px;background:#2BE07B;color:#000;font-weight:800;font-size:15px;text-decoration:none;padding:14px;border-radius:12px;text-align:center">Comprar entradas</a><p style="margin-top:8px;font-size:12px">Todavía puedes asegurar tu entrada en la ticketera oficial.</p>`:"";
+  if(!cfg||cfg.activo===false)return fin("🔒","Inscripciones cerradas",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> ya está cerrada.`,tkBtn);
+  if(cfg.cupo&&nIns>=cfg.cupo)return fin("🙌","Lista llena",`Se completaron los cupos de la Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong>.`,tkBtn);
   const bH=amigosBen(cfg,"m"),bM=amigosBen(cfg,"f");
   const fechaEvTxt=ev.date?(d=>`${["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][d.getDay()]} ${d.getDate()} de ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][d.getMonth()]}`)(new Date(ev.date+"T12:00:00")):"";
   const benHtml=(bH.ok||bM.ok)?`<div class="am-ben">${bH.ok?`<div><span>Hombre</span><b>${bH.txt}</b></div>`:""}${bM.ok?`<div><span>Mujer</span><b>${bM.txt}</b></div>`:""}${cfg.nota?`<div style="display:block;color:#9ca3af;font-size:12px;padding-top:6px">${escH(cfg.nota)}</div>`:""}</div>`:"";
@@ -14934,6 +14936,8 @@ function amigosRender(){
         <div><label class="form-label">Cupo (opcional)</label><input class="form-input" id="am-cupo" type="number" min="1" placeholder="Sin límite" value="${v("cupo")}"></div>
         <div><label class="form-label">Texto extra (opcional, lo ve la gente)</label><input class="form-input" id="am-nota" maxlength="200" placeholder="Ej.: Shot de bienvenida para los primeros 50" value="${escH(v("nota"))}"></div>
       </div>
+      <div style="margin-top:10px"><label class="form-label">Link a la ticketera (opcional)</label><input class="form-input" id="am-tk" type="url" inputmode="url" placeholder="https://ticketera.cl/tu-evento" value="${escH(v("link_ticketera"))}">
+        <div style="font-size:12px;color:var(--ink-4);margin-top:4px">Cuando cierres la lista o se llene el cupo, quien entre al link verá un botón "Comprar entradas" que lo lleva aquí.</div></div>
       <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-primary" onclick="amigosGuardar()">Guardar beneficio</button></div>
     </div>
     <div class="card" style="margin-bottom:14px;${cfg?"":"opacity:.55"}">
@@ -14966,19 +14970,21 @@ function amigosRender(){
       </table></div>
     </div>`;
 }
+function amigosLinkOk(u){u=String(u||"").trim();if(!u)return "";if(!/^https?:\/\//i.test(u))u="https://"+u;try{const x=new URL(u);return /\./.test(x.hostname)?x.href:"";}catch(e){return "";}}
 window.amigosGuardar=async()=>{
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);if(!ev)return;
   const num=id=>{const s=($(id)?.value||"").trim();return s===""?null:Math.max(0,parseInt(s)||0);};
   const row={evento_id:ev.id,productora_id:ev.productora_id||null,activo:!!$("am-activo")?.checked,
     precio_hombre:num("am-p-m"),hora_hombre:amigosLeerHora("am-h-m"),cover_hombre:!!$("am-c-m")?.checked,
     precio_mujer:num("am-p-f"),hora_mujer:amigosLeerHora("am-h-f"),cover_mujer:!!$("am-c-f")?.checked,
-    cupo:num("am-cupo")||null,nota:($("am-nota")?.value||"").trim()||null,instagram:normIG($("am-ig")?.value||"")||null,updated_at:new Date().toISOString()};
+    cupo:num("am-cupo")||null,nota:($("am-nota")?.value||"").trim()||null,instagram:normIG($("am-ig")?.value||"")||null,link_ticketera:amigosLinkOk($("am-tk")?.value)||null,updated_at:new Date().toISOString()};
+  if(($("am-tk")?.value||"").trim()&&!row.link_ticketera)return toast("El link de la ticketera no es válido","warn");
   if(!row.instagram)return toast("Falta el Instagram que deben seguir para inscribirse","warn");
   if(row.precio_hombre===null&&row.precio_mujer===null)return toast("Define el beneficio al menos para hombre o para mujer","warn");
   if((row.precio_hombre!==null&&!row.hora_hombre)||(row.precio_mujer!==null&&!row.hora_mujer))return toast("Falta la hora tope del beneficio","warn");
   try{
     const r=await fetch(`${SB_URL}/rest/v1/amigos_config`,{method:"POST",headers:{...HDR,"Content-Type":"application/json",Prefer:"resolution=merge-duplicates,return=representation"},body:JSON.stringify([row])});
-    if(!r.ok){const t=await r.text();if(/instagram/.test(t))throw new Error("falta correr supabase/sql-amigos-instagram.sql en Supabase");throw new Error(t);}
+    if(!r.ok){const t=await r.text();if(/link_ticketera/.test(t))throw new Error("falta correr supabase/sql-amigos-link-ticketera.sql en Supabase");if(/instagram/.test(t))throw new Error("falta correr supabase/sql-amigos-instagram.sql en Supabase");throw new Error(t);}
     D.amigos_cfg=D.amigos_cfg||{};D.amigos_cfg[ev.id]=(await r.json())[0]||row;
     try{await log("amigos_beneficio","amigos_config",ev.id,`Lista de Amigos: H ${amigosBen(row,"m").txt} · M ${amigosBen(row,"f").txt}`);}catch(e){}
     toast("Beneficio guardado","ok");amigosRender();
