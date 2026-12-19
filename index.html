@@ -1008,6 +1008,8 @@ const ESTADO_MESA = {
 };
 
 // ── Hora de término de un evento (end_time, o 06:00 del día siguiente) ──
+// La fiesta sigue vigente hasta su hora de término (ej. 06:00 del día siguiente), no hasta la medianoche
+function eventoYaTermino(ev){const f=horaFinEvento(ev);return !!(f&&f<new Date());}
 function horaFinEvento(ev){
   if(!ev?.date)return null;
   let fin;
@@ -1067,7 +1069,7 @@ function chequearBloqueo(nombre, rut, prodId){
   const norm = s => String(s||"").toUpperCase().replace(/[^0-9K]/g,"").replace(/^0+/,"");
   const r = norm(rut);
   if(r.length<7) return null;
-  const vigente = b => !b.vence || b.vence >= new Date().toISOString().slice(0,10); // sin fecha = permanente
+  const vigente = b => !b.vence || b.vence >= new Date().toLocaleDateString("en-CA"); // sin fecha = permanente
   return lista.find(b=>b.productora_id===prodId && vigente(b) && norm(b.rut)===r) || null;
 }
 
@@ -5721,7 +5723,7 @@ VIEWS.bloqueo=(q)=>{
   if(q!==undefined)_blQ=q;
   const nq=acrNorm(_blQ||"");
   const lista=nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email,b.evento_nombre].some(v=>acrNorm(v).includes(nq))):todos;
-  const hoyISO=new Date().toISOString().slice(0,10);
+  const hoyISO=new Date().toLocaleDateString("en-CA");
   const vigentes=todos.filter(b=>!b.vence||b.vence>=hoyISO).length;
   $("main-content").innerHTML=`
     <div class="sec-header">
@@ -5745,7 +5747,7 @@ VIEWS.bloqueo=(q)=>{
     </div>
     <div class="card"><div class="table-wrap"><table class="data-table">
       <thead><tr><th>Nombre</th><th>RUT</th><th>Motivo</th><th>Evento</th><th>Vence</th><th>Agregado</th><th></th></tr></thead>
-      <tbody>${lista.length?lista.map(b=>{const hoy=new Date().toISOString().slice(0,10);const vencido=b.vence&&b.vence<hoy;return `<tr style="${vencido?"opacity:.55":""}">
+      <tbody>${lista.length?lista.map(b=>{const hoy=new Date().toLocaleDateString("en-CA");const vencido=b.vence&&b.vence<hoy;return `<tr style="${vencido?"opacity:.55":""}">
         <td><strong>${b.nombre}</strong>${vencido?` <span style="font-size:10px;background:#e5e7eb;color:#555;padding:2px 6px;border-radius:6px;font-weight:600">bloqueo vencido</span>`:""}</td>
         <td style="font-size:12px">${rutValido(b.rut)?fmtRut(b.rut):`<span style="color:#9a3412;font-weight:600">${b.rut?escH(b.rut)+" (inválido)":"Sin RUT"}</span><br><button class="btn" style="font-size:10px;padding:2px 7px;margin-top:3px" onclick="bloqueoAgregarRut('${b.id}')">Agregar RUT</button>`}</td>
         <td style="font-size:12px;color:#888">${b.motivo?escH(b.motivo):"—"}</td>
@@ -5792,7 +5794,7 @@ function openAddBloqueo(){
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="radio" name="bl-tipo" value="perm" checked onchange="$('bl-v').style.display='none'"> 🚫 Permanente</label>
       <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="radio" name="bl-tipo" value="fecha" onchange="$('bl-v').style.display='block';$('bl-v').focus()"> ⏳ Hasta una fecha</label>
     </div>
-    <input class="form-input" id="bl-v" type="date" style="display:none" min="${new Date().toISOString().slice(0,10)}">
+    <input class="form-input" id="bl-v" type="date" style="display:none" min="${new Date().toLocaleDateString("en-CA")}">
     <div class="modal-footer">
       <button class="btn" onclick="closeModal()">Cancelar</button>
       <button class="btn btn-danger" onclick="saveBloqueo()">🚫 Agregar a lista</button>
@@ -5828,7 +5830,7 @@ async function exportarBloqueo(){
   const lista=(nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email].some(v=>acrNorm(v).includes(nq))):todos)
     .slice().sort((a,b)=>(a.nombre||"").localeCompare(b.nombre||"","es"));
   if(!lista.length){toast("No hay personas para exportar","warn");return;}
-  const hoyISO=new Date().toISOString().slice(0,10);
+  const hoyISO=new Date().toLocaleDateString("en-CA");
   const fmtF=iso=>{if(!iso)return "";const [y,m,d]=iso.split("-");return `${d}-${m}-${y}`;};
   const rows=[["Nombre y apellido","RUT","Motivo de bloqueo","Vence","Estado","Correo","Agregado"]];
   lista.forEach(b=>rows.push([b.nombre||"",b.rut||"",b.motivo||"",b.vence?fmtF(b.vence):"Permanente",(!b.vence||b.vence>=hoyISO)?"Vigente":"Vencido",b.email||"",b.created_at?fmtF(b.created_at.slice(0,10)):""]));
@@ -6797,9 +6799,7 @@ function esEventoPasado(ev){
   if(ev.archivado)return true;
   if(ev.status==="cancelled")return true;
   if(!ev.date)return false;
-  const hoy=new Date();hoy.setHours(0,0,0,0);
-  const fecha=new Date(ev.date+"T00:00:00");
-  return fecha<hoy;
+  return eventoYaTermino(ev);
 }
 
 // Define qué eventos aparecen en vistas operativas (Acreditación, Aforo, Mesas, Listas, Campañas).
@@ -7275,7 +7275,7 @@ async function saveNuevoEvento(){
   const fechaEv=$("ne-d")?.value||"";
   // Estado automático: activo si la fecha es hoy o futura, closed si ya pasó (caso raro pero contemplado).
   // Ya no usamos "draft" — el operador no debe acordarse de "activar" eventos manualmente.
-  const hoyStr=new Date().toISOString().slice(0,10);
+  const hoyStr=new Date().toLocaleDateString("en-CA");
   const statusInicial=(!fechaEv||fechaEv>=hoyStr)?"active":"closed";
   const ev={id,name,date:fechaEv,start_time:$("ne-s")?.value||"23:00",end_time:"06:00",venue:$("ne-v")?.value||"",max_capacity:parseInt($("ne-cap")?.value)||500,status:statusInicial,pulseras:window._nevPuls.map(p=>({...p})),productora_id:prodId,datos_pago};
   // Cartelera: el evento queda publicado con su flyer (y banner si lo subió)
@@ -7491,7 +7491,7 @@ async function saveReplica(){
   const orig=D.eventos.find(e=>e.id===srcId);if(!orig)return;
   const newId=uid();
   const fechaEv=$("rep-d")?.value||orig.date;
-  const hoyStr=new Date().toISOString().slice(0,10);
+  const hoyStr=new Date().toLocaleDateString("en-CA");
   const statusInicial=(!fechaEv||fechaEv>=hoyStr)?"active":"closed";
   const newEv={...orig,id:newId,name:$("rep-n")?.value||orig.name+" (copia)",date:fechaEv,status:statusInicial,parent_event_id:orig.id};
   // Cada evento tiene su propio código de validador (único) y su propio flyer: no se copian del original
@@ -9522,8 +9522,8 @@ function renderEmbTareas(mc){
   const estado=t=>{const c=myCums.find(c=>c.tarea_id===t.id);return c?c.estado:"pendiente";};
   const pend=tareas.filter(t=>estado(t)==="pendiente");
   const comp=tareas.filter(t=>["subido","aprobado"].includes(estado(t)));
-  const hoyISO=new Date().toISOString().slice(0,10);
-  const proximos=(D.eventos||[]).filter(e=>(!u.productora_id||e.productora_id===u.productora_id)&&e.status!=="archived"&&e.date&&e.date>=hoyISO).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  const hoyISO=new Date().toLocaleDateString("en-CA");
+  const proximos=(D.eventos||[]).filter(e=>(!u.productora_id||e.productora_id===u.productora_id)&&e.status!=="archived"&&e.date&&!eventoYaTermino(e)).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
   const fEv=e=>{const d=new Date(e.date+"T12:00:00");const dias=Math.round((d-new Date(hoyISO+"T12:00:00"))/864e5);return {txt:d.toLocaleDateString("es-CL",{weekday:"short",day:"numeric",month:"short"}),dias};};
   const eventosHTML=proximos.length?`<div style="margin-bottom:14px"><div style="font-size:12px;font-weight:700;color:#999;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">📅 Próximos eventos</div><div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch">${proximos.map(e=>{const f=fEv(e);return `<div style="flex:0 0 auto;min-width:170px;max-width:230px;background:linear-gradient(135deg,#534AB7,#7c6ff0);color:#fff;border-radius:12px;padding:12px 14px"><div style="font-size:13px;font-weight:700;line-height:1.25;word-break:break-word">${e.name}</div><div style="font-size:11px;opacity:.9;margin-top:6px">${f.txt}${e.start_time?" · "+e.start_time:""}</div>${e.venue?`<div style="font-size:11px;opacity:.85">📍 ${e.venue}</div>`:""}<div style="font-size:11px;font-weight:700;margin-top:6px;background:rgba(255,255,255,.18);display:inline-block;padding:2px 8px;border-radius:6px">${f.dias===0?"¡Es hoy!":f.dias===1?"Mañana":"En "+f.dias+" días"}</div></div>`;}).join("")}</div></div>`:"";
   mc.innerHTML=`
@@ -9983,7 +9983,7 @@ async function enviarPostulacionCF(eventoId, productora_id){
     if(existing.find(p=>normRUT(p.rut)===rut)) return show("Ya existe una postulación con este RUT para este evento.");
     if(existing.find(p=>normIG(p.instagram)===ig)) return show("Ya existe una postulación con este Instagram para este evento.");
     if(existing.find(p=>(p.email||"").toLowerCase()===email.toLowerCase())) return show("Ya existe una postulación con este email.");
-    const hoyB=new Date().toISOString().slice(0,10);
+    const hoyB=new Date().toLocaleDateString("en-CA");
     const bloq = bloqueados.find(b=>(!b.vence||b.vence>=hoyB)&&rutClave(b.rut)===rutClave(rut));
     if(bloq) return show("No es posible procesar tu postulación en este momento.");
 
@@ -13735,7 +13735,7 @@ async function mostrarPanelBdayInv(token){
       // Validar bloqueado (solo por RUT)
       let bl=(D.lista_bloqueo||[]).filter(b=>!pidBloq||b.productora_id===pidBloq);
       if(!bl.length&&pidBloq){try{bl=await sbGet("lista_bloqueo",`productora_id=eq.${pidBloq}&select=rut,vence`);}catch(e){bl=[];}}
-      const hoyB=new Date().toISOString().slice(0,10);
+      const hoyB=new Date().toLocaleDateString("en-CA");
       const esBloq=bl.find(b=>(!b.vence||b.vence>=hoyB)&&rutClave(b.rut)===rutClave(rut));
       if(esBloq){mostrarErr("No es posible inscribir a esta persona. Por favor reemplázala.");return;}
       // No repetir a la misma persona en el mismo evento (en este u otro cumpleaños de la misma fiesta)
@@ -14323,8 +14323,8 @@ async function mostrarPostulacionEmb(prodId){
   const grupoId=new URLSearchParams(window.location.search).get("grupo");
   try{
     const [pArr,eArr,gArr]=await Promise.all([sbGet("productoras",`id=eq.${prodId}`),sbGet("eventos",`productora_id=eq.${prodId}&order=date`),grupoId?sbGet("equipos",`id=eq.${grupoId}`):[]]);
-    prod=pArr[0];const hoy=new Date().toISOString().slice(0,10);
-    evs=(eArr||[]).filter(e=>e.status!=="archived"&&(!e.date||e.date>=hoy));
+    prod=pArr[0];
+    evs=(eArr||[]).filter(e=>e.status!=="archived"&&!eventoYaTermino(e));
     grupo=gArr[0]||null;
     if(grupo?.jefe_id){try{jefe=(await sbGet("users",`id=eq.${grupo.jefe_id}&select=id,name`))[0]||null;}catch(e){}}
   }catch(e){}
@@ -14450,8 +14450,7 @@ async function mostrarPostulacionBday(evId){
     }
   }catch(e){}
   if(!ev||ev.status==="archived")return show(`<div class="pb-ok"><div class="ic">😕</div><h2>Link no válido</h2><p>Este link de inscripción no existe o el evento ya no está disponible.</p></div>`);
-  const hoy=new Date().toISOString().slice(0,10);
-  if(ev.date&&ev.date<hoy)return show(`<div class="pb-ok"><div class="ic">🕐</div><h2>Evento finalizado</h2><p>Las inscripciones de cumpleaños para <strong style="color:#fff">${ev.name}</strong> ya cerraron.</p></div>`);
+  if(eventoYaTermino(ev))return show(`<div class="pb-ok"><div class="ic">🕐</div><h2>Evento finalizado</h2><p>Las inscripciones de cumpleaños para <strong style="color:#fff">${ev.name}</strong> ya cerraron.</p></div>`);
   const fechaEvTxt=ev.date?(d=>`${["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][d.getDay()]} ${d.getDate()} de ${["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"][d.getMonth()]}`)(new Date(ev.date+"T12:00:00")):"";
   const form=()=>show(`
     <div style="text-align:center;margin-bottom:6px">${prod?.logo_url?`<img src="${prod.logo_url}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:18px;display:block;margin:0 auto 12px">`:""}
@@ -14727,8 +14726,7 @@ async function mostrarAmigos(evId){
   }catch(e){}
   const fin=(ic,t,p,extra="")=>show(`<div class="pb-ok"><div class="ic">${ic}</div><h2>${t}</h2><p>${p}</p>${extra}</div>`);
   if(!ev||["archived","cancelled"].includes(ev.status))return fin("😕","Link no válido","Este link de inscripción no existe o el evento ya no está disponible.");
-  const hoy=new Date().toLocaleDateString("en-CA");
-  if(ev.date&&ev.date<hoy)return fin("🕐","Evento finalizado",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> ya cerró.`);
+  if(eventoYaTermino(ev))return fin("🕐","Evento finalizado",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> ya cerró.`);
   const tkUrl=amigosLinkOk(cfg?.link_ticketera);
   const tkBtn=tkUrl?`<a href="${escH(tkUrl)}" rel="noopener" style="display:block;margin-top:18px;background:#2BE07B;color:#000;font-weight:800;font-size:15px;text-decoration:none;padding:14px;border-radius:12px;text-align:center">Comprar entradas</a><p style="margin-top:8px;font-size:12px">Todavía puedes asegurar tu entrada en la ticketera oficial.</p>`:"";
   if(!cfg||cfg.activo===false)return fin("🔒","Inscripciones cerradas",`La Lista de Amigos de <strong style="color:#fff">${escH(ev.name)}</strong> ya está cerrada.`,tkBtn);
