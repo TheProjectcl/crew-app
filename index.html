@@ -14891,6 +14891,76 @@ function _amIgSugerido(ev){
   const otros=Object.values(D.amigos_cfg||{}).filter(c=>c&&c.instagram&&c.productora_id===ev?.productora_id);
   return otros.length?otros[otros.length-1].instagram:"";
 }
+// ── Estadísticas de inscripción: total, por rango de fechas o un día, por día y por edad ──
+let _amSt={modo:"todo",desde:"",hasta:""};
+function amigosStatsHtml(ev,ins){
+  const dia=t=>new Date(t).toLocaleDateString("en-CA");
+  const hoy=new Date().toLocaleDateString("en-CA");
+  const ayer=(()=>{const d=new Date();d.setDate(d.getDate()-1);return d.toLocaleDateString("en-CA");})();
+  const fmtD=d=>d?d.split("-").reverse().join("-"):"";
+  let sel=ins,rangoTxt="Desde que se abrió la lista";
+  if(_amSt.modo==="24h"){const lim=Date.now()-864e5;sel=ins.filter(i=>i.created_at&&new Date(i.created_at).getTime()>=lim);rangoTxt="Últimas 24 horas";}
+  else if(_amSt.modo!=="todo"){
+    const de=_amSt.desde||"0000-00-00",ha=_amSt.hasta||_amSt.desde||"9999-12-31";
+    sel=ins.filter(i=>{if(!i.created_at)return false;const d=dia(i.created_at);return d>=de&&d<=ha;});
+    rangoTxt=(!_amSt.hasta||_amSt.hasta===_amSt.desde)?`Día ${fmtD(_amSt.desde)}`:`Del ${fmtD(_amSt.desde)} al ${fmtD(_amSt.hasta)}`;
+  }
+  const nH=sel.filter(i=>i.genero==="m").length,nM=sel.filter(i=>i.genero==="f").length,nIn=sel.filter(i=>i.llego).length;
+  // Inscritos por día
+  const porDia={};sel.forEach(i=>{if(i.created_at){const d=dia(i.created_at);porDia[d]=(porDia[d]||0)+1;}});
+  const dias=Object.keys(porDia).sort();const maxD=Math.max(1,...Object.values(porDia));
+  // Edad según año de nacimiento (año del evento menos año de nacimiento)
+  const anioEv=parseInt((ev.date||hoy).slice(0,4));
+  const porAnio={};let sinFecha=0;
+  sel.forEach(i=>{const y=parseInt(String(i.fecha_nacimiento||"").slice(0,4));if(!y||y<1900){sinFecha++;return;}const r=porAnio[y]||(porAnio[y]={t:0,h:0,m:0});r.t++;if(i.genero==="m")r.h++;else if(i.genero==="f")r.m++;});
+  const anios=Object.keys(porAnio).map(Number).sort((a,b)=>b-a);const maxA=Math.max(1,...anios.map(y=>porAnio[y].t));const conFecha=sel.length-sinFecha;
+  const edades=anios.map(y=>anioEv-y).filter(e=>e>0&&e<100);const prom=edades.length?(edades.reduce((a,b)=>a+b,0)/edades.length).toFixed(1).replace(".",","):"–";
+  const chip=(m,t)=>`<button class="btn" style="font-size:12px;padding:5px 10px;${_amSt.modo===m?"background:var(--ink);color:#fff;border-color:var(--ink)":""}" onclick="amigosStatsModo('${m}')">${t}</button>`;
+  const kpi=(n,t,c="")=>`<div style="background:var(--bg-2,#f6f6f8);border-radius:10px;padding:10px 14px;min-width:0"><div style="font-size:24px;font-weight:800;line-height:1.1;${c}">${n}</div><div style="font-size:12px;color:var(--ink-4)">${t}</div></div>`;
+  const barra=(lbl,n,max,extra="")=>`<div style="display:grid;grid-template-columns:minmax(104px,150px) minmax(36px,1fr) auto;gap:10px;align-items:center;font-size:13px;margin:4px 0">
+      <div style="white-space:nowrap">${lbl}</div>
+      <div style="background:var(--bg-2,#f0f0f3);border-radius:4px;height:14px;overflow:hidden"><div style="height:100%;width:${Math.round(n/max*100)}%;background:#2563eb;border-radius:4px"></div></div>
+      <div style="white-space:nowrap"><b>${n}</b>${extra}</div></div>`;
+  const dDia=d=>{const x=new Date(d+"T12:00:00");return `${["dom","lun","mar","mié","jue","vie","sáb"][x.getDay()]} ${fmtD(d)}`;};
+  return `<div class="sec-header" style="flex-wrap:wrap;gap:8px"><div class="sec-title">Estadísticas de inscripción</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${chip("todo","Todo")}${chip("hoy","Hoy")}${chip("ayer","Ayer")}${chip("24h","Últimas 24 horas")}${chip("7d","Últimos 7 días")}</div></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:4px 0 12px">
+      <div><label class="form-label">Desde</label><input class="form-input" type="date" id="am-st-de" value="${_amSt.modo==="rango"||_amSt.modo==="hoy"||_amSt.modo==="ayer"||_amSt.modo==="7d"?_amSt.desde:""}" style="margin:0"></div>
+      <div><label class="form-label">Hasta</label><input class="form-input" type="date" id="am-st-ha" value="${_amSt.modo==="rango"||_amSt.modo==="hoy"||_amSt.modo==="ayer"||_amSt.modo==="7d"?(_amSt.hasta||_amSt.desde):""}" style="margin:0"></div>
+      <button class="btn btn-primary" onclick="amigosStatsRango()">Ver</button>
+      <div style="font-size:12px;color:var(--ink-4)">Para un solo día pon la misma fecha en Desde y Hasta.</div>
+    </div>
+    <div style="font-size:13px;font-weight:600;margin-bottom:8px">${rangoTxt}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:16px">
+      ${kpi(sel.length,_amSt.modo==="todo"?"Inscritos en total":"Inscritos en el período")}
+      ${_amSt.modo!=="todo"?kpi(ins.length,"Inscritos en total","color:var(--ink-3)"):""}
+      ${kpi(nH,"Hombres")}${kpi(nM,"Mujeres")}${kpi(nIn,"Ingresaron","color:#166534")}${kpi(prom,"Edad promedio")}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px">
+      <div><div style="font-size:13px;font-weight:700;margin-bottom:6px">Inscritos por edad</div>
+        ${anios.length?anios.map(y=>{const r=porAnio[y];return barra(`${anioEv-y} años (${y})`,r.t,maxA,` <span style="color:var(--ink-4)">· ${Math.round(r.t/conFecha*100)}% · H ${r.h} · M ${r.m}</span>`);}).join(""):`<div style="font-size:13px;color:var(--ink-4)">Sin inscritos en este período.</div>`}
+        ${sinFecha?`<div style="font-size:12px;color:var(--ink-4);margin-top:6px">${sinFecha} sin fecha de nacimiento.</div>`:""}
+        <div style="font-size:11px;color:var(--ink-4);margin-top:6px">Edad = ${anioEv} menos el año de nacimiento.</div></div>
+      <div><div style="font-size:13px;font-weight:700;margin-bottom:6px">Inscritos por día</div>
+        ${dias.length?dias.slice(-31).reverse().map(d=>barra(dDia(d),porDia[d],maxD)).join(""):`<div style="font-size:13px;color:var(--ink-4)">Sin inscritos en este período.</div>`}
+        ${dias.length>31?`<div style="font-size:12px;color:var(--ink-4);margin-top:6px">Se muestran los últimos 31 días del período.</div>`:""}</div>
+    </div>`;
+}
+function amigosStatsPintar(){const ev=(D.eventos||[]).find(e=>e.id===currentEvId);const el=$("am-stats");if(!ev||!el)return;el.innerHTML=amigosStatsHtml(ev,(D.amigos_inscritos||[]).filter(i=>i.evento_id===ev.id&&amigosEnLista(i)));}
+window.amigosStatsModo=m=>{
+  const f=d=>d.toLocaleDateString("en-CA");const h=new Date();
+  if(m==="hoy")_amSt={modo:m,desde:f(h),hasta:f(h)};
+  else if(m==="ayer"){h.setDate(h.getDate()-1);_amSt={modo:m,desde:f(h),hasta:f(h)};}
+  else if(m==="7d"){const d=new Date();d.setDate(d.getDate()-6);_amSt={modo:m,desde:f(d),hasta:f(h)};}
+  else _amSt={modo:m,desde:"",hasta:""};
+  amigosStatsPintar();
+};
+window.amigosStatsRango=()=>{
+  let de=$("am-st-de")?.value||"",ha=$("am-st-ha")?.value||"";
+  if(!de&&!ha)return amigosStatsModo("todo");
+  if(!de)de=ha;if(!ha)ha=de;if(ha<de)[de,ha]=[ha,de];
+  _amSt={modo:"rango",desde:de,hasta:ha};amigosStatsPintar();
+};
 function amigosRender(){
   const mc=$("main-content");const ev=(D.eventos||[]).find(e=>e.id===currentEvId);if(!ev||!mc)return;
   const cfg=D.amigos_cfg?.[ev.id]||null;
@@ -14945,6 +15015,7 @@ function amigosRender(){
         <div style="font-size:12px;color:var(--ink-4);margin-top:6px">Compártelo en Instagram o WhatsApp. Cada persona se inscribe una vez por evento (no se repite el RUT).</div>`
       :`<div style="font-size:13px;color:var(--ink-4)">Guarda el beneficio para activar el link.</div>`}
     </div>
+    <div class="card" id="am-stats" style="margin-bottom:14px">${amigosStatsHtml(ev,ins)}</div>
     <div class="card">
       <div class="sec-header"><div class="sec-title">Inscritos — ${ins.length}${rech.length?` <span style="font-size:12px;color:var(--ink-4);font-weight:500">· ${rech.length} solicitud${rech.length!==1?"es":""} rechazada${rech.length!==1?"s":""}</span>`:""}</div>
         <div style="font-size:12px;color:var(--ink-4)">♂ ${h.length} · ♀ ${m.length} · <span style="color:#166534;font-weight:600">${dentro.length} ingresaron</span></div></div>
