@@ -14917,10 +14917,10 @@ function amigosStatsHtml(ev,ins){
   let sE=0,nE=0;anios.forEach(y=>{const e=anioEv-y;if(e>=14&&e<=80){sE+=e*porAnio[y].t;nE+=porAnio[y].t;}});const prom=nE?(sE/nE).toFixed(1).replace(".",","):"–";
   const chip=(m,t)=>`<button class="btn" style="font-size:12px;padding:5px 10px;${_amSt.modo===m?"background:var(--ink);color:#fff;border-color:var(--ink)":""}" onclick="amigosStatsModo('${m}')">${t}</button>`;
   const kpi=(n,t,c="")=>`<div style="background:var(--bg-2,#f6f6f8);border-radius:10px;padding:10px 14px;min-width:0"><div style="font-size:24px;font-weight:800;line-height:1.1;${c}">${n}</div><div style="font-size:12px;color:var(--ink-4)">${t}</div></div>`;
-  const barra=(lbl,n,max,extra="")=>`<div style="display:grid;grid-template-columns:minmax(104px,150px) minmax(36px,1fr) auto;gap:10px;align-items:center;font-size:13px;margin:4px 0">
+  const barra=(lbl,n,max,extra="",c3="48px")=>`<div style="display:grid;grid-template-columns:minmax(104px,150px) minmax(36px,1fr) ${c3};gap:10px;align-items:center;font-size:13px;margin:4px 0">
       <div style="white-space:nowrap">${lbl}</div>
       <div style="background:var(--bg-2,#f0f0f3);border-radius:4px;height:14px;overflow:hidden"><div style="height:100%;width:${Math.round(n/max*100)}%;background:#2563eb;border-radius:4px"></div></div>
-      <div style="white-space:nowrap"><b>${n}</b>${extra}</div></div>`;
+      <div style="${extra?"font-size:12px;line-height:1.35":"white-space:nowrap"}"><b style="font-size:13px">${n}</b>${extra}</div></div>`;
   const dDia=d=>{const x=new Date(d+"T12:00:00");return `${["dom","lun","mar","mié","jue","vie","sáb"][x.getDay()]} ${fmtD(d)}`;};
   return `<div class="sec-header" style="flex-wrap:wrap;gap:8px"><div class="sec-title">Estadísticas de inscripción</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${chip("todo","Todo")}${chip("hoy","Hoy")}${chip("ayer","Ayer")}${chip("24h","Últimas 24 horas")}${chip("7d","Últimos 7 días")}</div></div>
@@ -14938,7 +14938,7 @@ function amigosStatsHtml(ev,ins){
     </div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px">
       <div><div style="font-size:13px;font-weight:700;margin-bottom:6px">Inscritos por edad</div>
-        ${anios.length?anios.map(y=>{const r=porAnio[y];return barra(`${anioEv-y} años (${y})`,r.t,maxA,` <span style="color:var(--ink-4)">· ${r.t/conFecha<0.01?"menos de 1":Math.round(r.t/conFecha*100)}% · H ${r.h} · M ${r.m}</span>`);}).join(""):`<div style="font-size:13px;color:var(--ink-4)">Sin inscritos en este período.</div>`}
+        ${anios.length?anios.map(y=>{const r=porAnio[y];return barra(`${anioEv-y} años (${y})`,r.t,maxA,` <span style="color:var(--ink-4)">· <span style="white-space:nowrap">${r.t/conFecha<0.01?"<1":Math.round(r.t/conFecha*100)}%</span> · <span style="white-space:nowrap">H ${r.h} · M ${r.m}</span></span>`,"clamp(118px,42%,210px)");}).join(""):`<div style="font-size:13px;color:var(--ink-4)">Sin inscritos en este período.</div>`}
         ${sinFecha?`<div style="font-size:12px;color:var(--ink-4);margin-top:6px">${sinFecha} sin fecha de nacimiento.</div>`:""}
         <div style="font-size:11px;color:var(--ink-4);margin-top:6px">Edad = ${anioEv} menos el año de nacimiento.</div></div>
       <div><div style="font-size:13px;font-weight:700;margin-bottom:6px">Inscritos por día</div>
