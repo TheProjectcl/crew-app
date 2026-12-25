@@ -1009,6 +1009,8 @@ const ESTADO_MESA = {
 
 // ── Hora de término de un evento (end_time, o 06:00 del día siguiente) ──
 // La fiesta sigue vigente hasta su hora de término (ej. 06:00 del día siguiente), no hasta la medianoche
+// Documento de identidad para mostrar: RUT chileno o pasaporte/documento extranjero
+function docIdTxt(x){if(!x)return "";if(x.rut)return fmtRut(x.rut);if(x.extranjero||x.documento)return `Doc. ${x.documento||"—"}${x.pais?" ("+x.pais+")":""}`;return "";}
 function eventoYaTermino(ev){const f=horaFinEvento(ev);return !!(f&&f<new Date());}
 function horaFinEvento(ev){
   if(!ev?.date)return null;
@@ -13079,11 +13081,11 @@ VIEWS["bday-cumpleaneros"] = async()=>{
       <div style="font-weight:700;margin-bottom:4px">Postulaciones pendientes (${posts.length})</div>
       <div style="font-size:12px;color:var(--ink-4);margin-bottom:6px">Llegaron por el link público de cumpleaños. Al aprobar eliges el beneficio y les llega el correo de bienvenida con su panel.</div>
       ${posts.map(pp=>{const ev=(D.eventos||[]).find(e=>e.id===pp.evento_id);return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)">
-        ${pp.foto_carnet?`<a href="${pp.foto_carnet}" target="_blank" title="Ver foto del carnet" style="flex-shrink:0"><img src="${pp.foto_carnet}" alt="Carnet" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--surface-2)"></a>`:""}
+        ${pp.foto_carnet?`<a href="${pp.foto_carnet}" target="_blank" title="Ver foto del documento" style="flex-shrink:0"><img src="${pp.foto_carnet}" alt="Documento" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);background:var(--surface-2)"></a>`:""}
         <div style="flex:1;min-width:220px">
-          <div style="font-weight:700">🎂 ${pp.nombre} ${pp.apellido}</div>
+          <div style="font-weight:700">🎂 ${pp.nombre} ${pp.apellido}${pp.extranjero?` <span style="font-size:11px;font-weight:700;background:#FEF3C7;color:#92400E;padding:2px 7px;border-radius:5px">Extranjero</span>`:""}</div>
           <div style="font-size:12px;color:var(--ink-3);margin-top:2px">${ev?.name||"—"} · ${pp.email||""}</div>
-          <div style="font-size:12px;color:var(--ink-3)">${pp.rut?fmtRut(pp.rut):""}${pp.whatsapp?" · "+pp.whatsapp:""}${pp.instagram?" · @"+String(pp.instagram).replace("@",""):""}${pp.fecha_nacimiento?" · Cumple: "+pp.fecha_nacimiento.slice(5,10).split("-").reverse().join("/"):""}</div>
+          <div style="font-size:12px;color:var(--ink-3)">${docIdTxt(pp)}${pp.whatsapp?" · "+pp.whatsapp:""}${pp.instagram?" · @"+String(pp.instagram).replace("@",""):""}${pp.fecha_nacimiento?" · Cumple: "+pp.fecha_nacimiento.slice(5,10).split("-").reverse().join("/"):""}</div>
           <div style="font-size:11px;color:var(--ink-4);margin-top:2px">Postuló ${fmtDT(pp.created_at)}</div>
         </div>
         <div style="display:flex;gap:6px">
@@ -13092,7 +13094,23 @@ VIEWS["bday-cumpleaneros"] = async()=>{
         </div>
       </div>`;}).join("")}
     </div>`:"";
-    grid.innerHTML=postHTML+(!filtrados.length&&!posts.length?`<div class="card" style="text-align:center;color:var(--ink-4);padding:32px">Sin cumpleañeros registrados.</div>`:"")
+    const cIds=new Map(filtrados.concat(posts).map(c=>[c.id,c]));
+    const extPend=(D.bday_invitados||[]).filter(i=>i.extranjero&&i.estado==="pendiente"&&cIds.has(i.cumpleanero_id));
+    const extHTML=extPend.length?`<div class="card" style="padding:16px 18px;border-left:4px solid #F59E0B">
+      <div style="font-weight:700;margin-bottom:4px">Invitados extranjeros por aprobar (${extPend.length})</div>
+      <div style="font-size:12px;color:var(--ink-4);margin-bottom:6px">No tienen RUT chileno, así que los aprueba la productora (el cumpleañero no puede). Al aprobar les llega el correo de confirmación.</div>
+      ${extPend.map(i=>{const c=cIds.get(i.cumpleanero_id);return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)">
+        <div style="flex:1;min-width:220px">
+          <div style="font-weight:700">${escH(i.nombre||"")} ${escH(i.apellido||"")}</div>
+          <div style="font-size:12px;color:var(--ink-3);margin-top:2px">${escH(docIdTxt(i))}${i.whatsapp?" · "+escH(i.whatsapp):""}${i.email?" · "+escH(i.email):""}${i.instagram?" · @"+escH(String(i.instagram).replace("@","")):""}</div>
+          <div style="font-size:11px;color:var(--ink-4);margin-top:2px">Invitado de ${escH((c?.nombre||"")+" "+(c?.apellido||""))} · ${fmtDT(i.created_at)}</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-primary" style="font-size:12px;padding:6px 12px" onclick="bdayExtResolver('${i.id}','${i.cumpleanero_id}',true)">Aprobar</button>
+          <button class="btn" style="font-size:12px;padding:6px 12px" onclick="bdayExtResolver('${i.id}','${i.cumpleanero_id}',false)">Rechazar</button>
+        </div></div>`;}).join("")}
+    </div>`:"";
+    grid.innerHTML=postHTML+extHTML+(!filtrados.length&&!posts.length?`<div class="card" style="text-align:center;color:var(--ink-4);padding:32px">Sin cumpleañeros registrados.</div>`:"")
       +filtrados.map(c=>{
         const ev=(D.eventos||[]).find(e=>e.id===c.evento_id);
         const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);
@@ -13339,7 +13357,7 @@ VIEWS["bday-cumpleaneros"] = async()=>{
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;background:var(--line-2)">
             <div>
               <div style="font-weight:600;font-size:13px">${inv.nombre} ${inv.apellido} <span style="font-weight:400;color:var(--ink-4);font-size:11px">${inv.genero==="m"?"♂ H":"♀ M"}</span></div>
-              <div style="font-size:11px;color:var(--ink-4)">${inv.rut?`<strong>${fmtRut(inv.rut)}</strong> · `:""}${inv.email||""} ${inv.instagram?`· @${inv.instagram}`:""}</div>
+              <div style="font-size:11px;color:var(--ink-4)">${docIdTxt(inv)?`<strong>${docIdTxt(inv)}</strong> · `:""}${inv.extranjero?`<b style="color:#92400e">Extranjero</b> · `:""}${inv.email||""} ${inv.instagram?`· @${inv.instagram}`:""}</div>
             </div>
             <div style="display:flex;gap:6px;align-items:center">
               ${badge(inv.estado==="aprobado"?"Aprobado":inv.estado==="rechazado"?"Rechazado":"Pendiente",inv.estado==="aprobado"?"green":inv.estado==="rechazado"?"red":"amber")}
@@ -13368,6 +13386,10 @@ VIEWS["bday-cumpleaneros"] = async()=>{
     let qrToksInv=[];try{if(inv&&bdQR)qrToksInv=await qrAsegurar("inv",inv);}catch(e){}
     if(inv?.email) await sendEmail(inv.email,`¡Quedaste en la lista — ${ev?.name||""}!`,emailBdayAprobado(inv.nombre,c?.nombre+" "+c?.apellido,ev?.name||"",prod?.nombre||"Guestly",{precioH:ben?.precio_invitado_h||0,precioM:ben?.precio_invitado_m||0,genero:inv.genero||"",horaValidez:ben?.hora_validez||"",qrHtml:bdQR?qrBloqueEmail(qrToksInv,inv.nombre):qrSinQREmail()}));
     toast("Invitado aprobado ✅","ok");closeModal();bdayVerInvitados(cid);
+  };
+  window.bdayExtResolver=async(invId,cid,ok)=>{
+    try{if(ok)await bdayAprobarInv(invId,cid);else await bdayRechazarInv(invId,cid);}catch(e){return toast("No se pudo guardar: "+(e.message||""),"error");}
+    closeModal();renderCumpleTabla();
   };
   window.bdayRechazarInv=async(invId,cid)=>{
     await sbPatch("bday_invitados",`id=eq.${invId}`,{estado:"rechazado"});
@@ -13416,7 +13438,7 @@ window._bdayAprobarPostOk=async(id)=>{
   const token=c.token_invitacion||uid();
   try{
     // Si ya mandó todo en la postulación (nombre, fecha, RUT, correo, WhatsApp y carnet) no se le vuelve a pedir: queda activo
-    const completo=!!(c.nombre&&c.apellido&&c.fecha_nacimiento&&c.email&&/^\+569\d{8}$/.test(c.whatsapp||"")&&String(c.rut||"").replace(/[^0-9K]/gi,"").length>=8&&/^https?:\/\//.test(c.foto_carnet||""));
+    const completo=!!(c.nombre&&c.apellido&&c.fecha_nacimiento&&c.email&&(c.extranjero?(/^\+\d{8,15}$/.test(c.whatsapp||"")&&String(c.documento||"").length>=5):(/^\+569\d{8}$/.test(c.whatsapp||"")&&String(c.rut||"").replace(/[^0-9K]/gi,"").length>=8))&&/^https?:\/\//.test(c.foto_carnet||""));
     const upd={estado:"aprobado",beneficio_id,pass_hash:passInicial,token_invitacion:token,...(completo?{datos_completos:true}:{})};
     await sbPatch("bday_cumpleaneros",`id=eq.${id}`,upd);
     Object.assign(c,upd);
@@ -13683,14 +13705,22 @@ async function mostrarPanelBdayInv(token){
                   </select>
                 </div>
                 <div><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">Fecha de nacimiento</label>${fechaSelectHTML("binv-fnac","")}</div>
-                <div><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">RUT <span style="color:#dc2626">*</span></label><input id="binv-rut" class="form-input" placeholder="12.345.678-9" style="width:100%;box-sizing:border-box" oninput="let v=this.value.replace(/[^0-9kK]/g,'');if(v.length>1)v=v.slice(0,-1).replace(/(\d)(?=(\d{3})+(?!\d))/g,'$1.')+'-'+v.slice(-1);this.value=v.toUpperCase()" maxlength="12"></div>
+                <label style="display:flex;gap:8px;align-items:center;font-size:13px;color:#333;cursor:pointer"><input type="checkbox" id="binv-ext" onchange="window._binvExt(this.checked)" style="width:18px;height:18px"><span><strong>Soy extranjero</strong> (no tengo RUT chileno)</span></label>
+                <div id="binv-blq-ext" style="display:none">
+                  <div style="display:flex;gap:10px">
+                    <div style="flex:1"><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">Pasaporte o documento <span style="color:#dc2626">*</span></label><input id="binv-doc" class="form-input" placeholder="N° de documento" autocapitalize="characters" maxlength="20" style="width:100%;box-sizing:border-box"></div>
+                    <div style="flex:1"><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">País <span style="color:#dc2626">*</span></label><input id="binv-pais" class="form-input" placeholder="Ej: Argentina" maxlength="40" style="width:100%;box-sizing:border-box"></div>
+                  </div>
+                  <div style="font-size:11px;color:#92400e;margin-top:6px">Como no tienes RUT chileno, tu inscripción la aprueba la productora. Te avisaremos por correo.</div>
+                </div>
+                <div id="binv-blq-rut"><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">RUT <span style="color:#dc2626">*</span></label><input id="binv-rut" class="form-input" placeholder="12.345.678-9" style="width:100%;box-sizing:border-box" oninput="let v=this.value.replace(/[^0-9kK]/g,'');if(v.length>1)v=v.slice(0,-1).replace(/(\d)(?=(\d{3})+(?!\d))/g,'$1.')+'-'+v.slice(-1);this.value=v.toUpperCase()" maxlength="12"></div>
                 <div><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">Correo</label><input id="binv-email" class="form-input" type="email" placeholder="tu@email.com" style="width:100%;box-sizing:border-box"></div>
                 <div><label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">Instagram <span style="color:#dc2626">*</span></label><input id="binv-ig" class="form-input" placeholder="@tuinstagram" style="width:100%;box-sizing:border-box"></div>
                 <div>
                   <label style="font-size:12px;font-weight:600;color:#555;display:block;margin-bottom:4px">WhatsApp <span style="color:#dc2626">*</span></label>
                   <div style="display:flex;align-items:center">
-                    <span style="background:#f4f4f6;border:1px solid var(--line);border-right:none;border-radius:8px 0 0 8px;padding:10px 10px;font-size:13px;color:#555;font-weight:600;white-space:nowrap">+569</span>
-                    <input id="binv-wtsp" class="form-input" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 8px 8px 0;margin:0;width:100%;box-sizing:border-box" oninput="this.value=this.value.replace(/\D/g,'').slice(0,8)">
+                    <span id="binv-wa-pre" style="background:#f4f4f6;border:1px solid var(--line);border-right:none;border-radius:8px 0 0 8px;padding:10px 10px;font-size:13px;color:#555;font-weight:600;white-space:nowrap">+569</span>
+                    <input id="binv-wtsp" class="form-input" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 8px 8px 0;margin:0;width:100%;box-sizing:border-box" oninput="this.value=this.value.replace(/\D/g,'').slice(0,this.maxLength>0?this.maxLength:15)">
                   </div>
                 </div>
                 <div id="binv-err" style="color:#dc2626;font-size:12px;display:none"></div>
@@ -13702,6 +13732,11 @@ async function mostrarPanelBdayInv(token){
         </div>`);
     };
     renderPub();
+    window._binvExt=on=>{
+      $("binv-blq-rut").style.display=on?"none":"";$("binv-blq-ext").style.display=on?"":"none";
+      const pre=$("binv-wa-pre"),w=$("binv-wtsp");if(pre)pre.textContent=on?"+":"+569";
+      if(w){w.placeholder=on?"Código de país y número":"12345678";w.maxLength=on?15:8;}
+    };
 
     window.bdayEnviarInscripcion=async(cid,pidBloq,evNom,prodNom,horaCierre)=>{
       const btn=$("binv-btn");
@@ -13713,51 +13748,59 @@ async function mostrarPanelBdayInv(token){
       const rut=($("binv-rut")?.value||"").trim().toUpperCase();
       const emailInv=($("binv-email")?.value||"").trim().toLowerCase();
       const instagram=normIG($("binv-ig")?.value||"");
-      const wtspNum=($("binv-wtsp")?.value||"").replace(/\D/g,"").slice(0,8);
-      const whatsapp=wtspNum.length===8?"+569"+wtspNum:null;
+      const ext=!!$("binv-ext")?.checked;
+      const doc=($("binv-doc")?.value||"").toUpperCase().replace(/[^A-Z0-9]/g,""),pais=($("binv-pais")?.value||"").trim();
+      const wtspNum=($("binv-wtsp")?.value||"").replace(/\D/g,"").slice(0,ext?15:8);
+      const whatsapp=ext?(wtspNum.length>=8?"+"+wtspNum:null):(wtspNum.length===8?"+569"+wtspNum:null);
       const errEl=$("binv-err");
       const mostrarErr=(msg)=>{if(errEl){errEl.style.display="block";errEl.textContent=msg;}if(btn){btn.disabled=false;btn.textContent="Inscribirme 🎉";}};
-      if(!nombre||!apellido||!rut||!emailInv||!fecha_nacimiento||!instagram){
+      if(!nombre||!apellido||(!ext&&!rut)||!emailInv||!fecha_nacimiento||!instagram){
         mostrarErr("Todos los campos son obligatorios.");return;
       }
       const fnacYear=parseInt((fecha_nacimiento||"").slice(0,4));
       if(!fnacYear||fnacYear<1900||fnacYear>2008){
         mostrarErr("Fecha de nacimiento inválida. El año debe estar entre 1900 y 2008.");return;
       }
-      if(wtspNum.length!==8){
+      if(ext){
+        if(doc.length<5){mostrarErr("Escribe tu número de pasaporte o documento.");return;}
+        if(!pais){mostrarErr("Escribe tu país.");return;}
+        if(wtspNum.length<8){mostrarErr("Escribe tu WhatsApp con el código de país.");return;}
+      }else if(wtspNum.length!==8){
         mostrarErr("Ingresa tu WhatsApp completo (8 dígitos después de +569).");return;
       }
       // Validar formato email básico
       if(!emailInv.includes("@")||!emailInv.includes(".")){
         mostrarErr("Ingresa un correo válido.");return;
       }
-      if(!rutValido(rut)){mostrarErr("RUT inválido, revísalo.");return;}
+      if(!ext&&!rutValido(rut)){mostrarErr("RUT inválido, revísalo.");return;}
       // Validar bloqueado (solo por RUT)
       let bl=(D.lista_bloqueo||[]).filter(b=>!pidBloq||b.productora_id===pidBloq);
       if(!bl.length&&pidBloq){try{bl=await sbGet("lista_bloqueo",`productora_id=eq.${pidBloq}&select=rut,vence`);}catch(e){bl=[];}}
       const hoyB=new Date().toLocaleDateString("en-CA");
-      const esBloq=bl.find(b=>(!b.vence||b.vence>=hoyB)&&rutClave(b.rut)===rutClave(rut));
+      const esBloq=!ext&&bl.find(b=>(!b.vence||b.vence>=hoyB)&&rutClave(b.rut)===rutClave(rut));
       if(esBloq){mostrarErr("No es posible inscribir a esta persona. Por favor reemplázala.");return;}
       // No repetir a la misma persona en el mismo evento (en este u otro cumpleaños de la misma fiesta)
       try{
         const yo=(await sbGet("bday_cumpleaneros",`id=eq.${cid}&select=evento_id`))[0];
         if(yo?.evento_id){
-          const cumps=await sbGet("bday_cumpleaneros",`evento_id=eq.${yo.evento_id}&select=id,rut`);
-          if(cumps.some(c=>rutClave(c.rut)===rutClave(rut))){mostrarErr("Esta persona ya está inscrita como cumpleañero/a en este evento.");return;}
+          const cumps=await sbGet("bday_cumpleaneros",`evento_id=eq.${yo.evento_id}&select=id,rut${ext?",documento":""}`);
+          const mismo=x=>ext?(x.documento&&x.documento===doc):(x.rut&&rutClave(x.rut)===rutClave(rut));
+          if(cumps.some(mismo)){mostrarErr("Esta persona ya está inscrita como cumpleañero/a en este evento.");return;}
           const ids=cumps.map(c=>c.id).filter(Boolean);
-          const invs=ids.length?await sbGet("bday_invitados",`cumpleanero_id=in.(${ids.join(",")})&estado=neq.rechazado&select=cumpleanero_id,rut`):[];
-          const ya=invs.find(i=>rutClave(i.rut)===rutClave(rut));
+          const invs=ids.length?await sbGet("bday_invitados",`cumpleanero_id=in.(${ids.join(",")})&estado=neq.rechazado&select=cumpleanero_id,rut${ext?",documento":""}`):[];
+          const ya=invs.find(mismo);
           if(ya){mostrarErr(ya.cumpleanero_id===cid?"Ya estás inscrito/a en este cumpleaños.":"Ya estás inscrito/a en otro cumpleaños de este evento. Solo puedes estar en una lista.");return;}
         }
       }catch(e){console.warn("chequeo de duplicados",e);}
       // Guardar
-      const invData={id:uid(),cumpleanero_id:cid,productora_id:pidBloq||null,nombre,apellido,rut:rut||null,genero,fecha_nacimiento,email:emailInv,instagram:instagram||null,whatsapp:whatsapp||null,estado:"pendiente",created_at:now()};
+      const invData={id:uid(),cumpleanero_id:cid,productora_id:pidBloq||null,nombre,apellido,rut:ext?null:(rut||null),genero,fecha_nacimiento,email:emailInv,instagram:instagram||null,whatsapp:whatsapp||null,estado:"pendiente",created_at:now(),...(ext?{extranjero:true,documento:doc,pais}:{})};
       try{
         await sbPost("bday_invitados",[invData]);
         // (Sin correo al cumpleañero: ve las inscripciones pendientes en su panel)
         show(`<div style="max-width:400px;text-align:center"><div style="font-size:56px;margin-bottom:16px">🎉</div><h2 style="font-size:20px;font-weight:700;color:#1a1a1a">¡Inscripción enviada!</h2><p style="color:#666;font-size:14px;margin-top:8px">${c.nombre} revisará tu solicitud y te avisaremos por correo si quedas aprobado/a.</p>${GL_POWERED}</div>`);
       }catch(e){
-        if(errEl){errEl.style.display="block";errEl.textContent="Error al inscribirse: "+e.message;}
+        if(errEl){errEl.style.display="block";errEl.textContent=ext&&/extranjero|documento|pais/.test(String(e.message||""))?"La inscripción de extranjeros aún no está habilitada. Intenta más tarde.":"Error al inscribirse: "+e.message;}
+        if(btn){btn.disabled=false;btn.textContent="Inscribirme 🎉";}
       }
     };
   }catch(e){
@@ -13962,7 +14005,8 @@ async function initBdayApp(){
         <div style="display:flex;gap:5px;align-items:center;flex-shrink:0">
           ${badge(inv.estado==="aprobado"?"✓ Aprobado":inv.estado==="rechazado"?"✕ Rechazado":"⏳ Pendiente",inv.estado==="aprobado"?"green":inv.estado==="rechazado"?"red":"amber")}
           ${inv.estado==="aprobado"&&qrCorreoOn(ev,"bday")?`<button onclick="bdayPubAbrirQR('${inv.id}')" title="Ver / enviar su QR" style="background:#111;color:#fff;border:none;padding:4px 8px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">🎟 QR</button>`:""}
-          ${!cerrada&&inv.estado==="pendiente"?`
+          ${inv.extranjero&&inv.estado==="pendiente"?`<span style="font-size:11px;font-weight:600;color:#92400e;background:#fef3c7;padding:3px 7px;border-radius:6px">Extranjero · lo aprueba la productora</span>`:""}
+          ${!cerrada&&inv.estado==="pendiente"&&!inv.extranjero?`
             <button onclick="bdaySelfAprobar('${inv.id}')" style="background:#dcfce7;color:#166534;border:none;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">✓</button>
             <button onclick="bdaySelfRechazar('${inv.id}')" style="background:#fee2e2;color:#991b1b;border:none;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer">✕</button>
           `:""}
@@ -13995,6 +14039,7 @@ async function initBdayApp(){
     };
     window.bdaySelfAprobar=async(invId)=>{
       const inv=invitados.find(i=>i.id===invId);
+      if(inv?.extranjero)return toast("Los invitados extranjeros los aprueba la productora","warn");
       if(aprobados()>=maxInv)return toast(`Cupo lleno (máx. ${maxInv})`,  "warn");
       await sbPatch("bday_invitados",`id=eq.${invId}`,{estado:"aprobado"});
       if(inv)inv.estado="aprobado";
@@ -14469,12 +14514,19 @@ async function mostrarPostulacionBday(evId){
       <select class="pb-in" id="pb-fm" style="flex:1.6"><option value="">Mes</option>${["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m,i)=>`<option value="${String(i+1).padStart(2,"0")}">${m}</option>`).join("")}</select>
       <select class="pb-in" id="pb-fy"><option value="">Año</option>${Array.from({length:50},(_,i)=>{const y=new Date().getFullYear()-18-i;return `<option value="${y}">${y}</option>`;}).join("")}</select>
     </div>
-    <div><label class="pb-lbl">RUT <span>*</span></label><input class="pb-in" id="pb-rut" placeholder="12.345.678-9" maxlength="12"></div>
+    <div id="pb-blq-rut"><label class="pb-lbl">RUT <span>*</span></label><input class="pb-in" id="pb-rut" placeholder="12.345.678-9" maxlength="12"></div>
+    <div id="pb-blq-ext" style="display:none">
+      <div class="pb-row">
+        <div><label class="pb-lbl">Pasaporte o documento <span>*</span></label><input class="pb-in" id="pb-doc" placeholder="N° de documento" autocapitalize="characters" maxlength="20"></div>
+        <div><label class="pb-lbl">País <span>*</span></label><input class="pb-in" id="pb-pais" placeholder="Ej: Argentina" maxlength="40"></div>
+      </div>
+    </div>
+    <label class="pb-chk" style="margin-top:8px"><input type="checkbox" id="pb-ext" onchange="window._pbExt(this.checked)"><span><strong>Soy extranjero</strong> (no tengo RUT chileno)</span></label>
     <div><label class="pb-lbl">WhatsApp <span>*</span></label>
-    <div style="display:flex"><span style="background:#222;border:1px solid #333;border-right:none;border-radius:10px 0 0 10px;padding:12px 12px;font-size:14px;color:#aaa;font-weight:600">+569</span><input class="pb-in" id="pb-wtsp" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 10px 10px 0"></div></div>
+    <div style="display:flex"><span id="pb-wa-pre" style="background:#222;border:1px solid #333;border-right:none;border-radius:10px 0 0 10px;padding:12px 12px;font-size:14px;color:#aaa;font-weight:600">+569</span><input class="pb-in" id="pb-wtsp" inputmode="numeric" maxlength="8" placeholder="12345678" style="border-radius:0 10px 10px 0"></div></div>
     <div><label class="pb-lbl">Correo <span>*</span></label><input class="pb-in" id="pb-email" type="email" placeholder="tu@correo.cl" autocapitalize="off"></div>
     <label class="pb-lbl">Instagram <span style="color:#666;font-weight:400">(opcional)</span></label><input class="pb-in" id="pb-ig" placeholder="@tuinstagram" autocapitalize="off">
-    <label class="pb-lbl">Foto de tu carnet <span>*</span></label>
+    <label class="pb-lbl" id="pb-foto-lbl">Foto de tu carnet <span>*</span></label>
     <input type="file" id="pb-foto-file" accept="image/*" style="display:none" onchange="window._pbFoto(this)">
     <div class="pb-foto" id="pb-foto-box" onclick="document.getElementById('pb-foto-file').click()"><div id="pb-foto-prev"></div><span id="pb-foto-txt">📷 Toma una foto o súbela desde tu galería</span><div style="font-size:11px;color:#777;margin-top:4px">Por delante, que se lean tu nombre y RUT. Solo para verificar tu identidad.</div></div>
     <div id="pb-foto-err" class="pb-err"></div>
@@ -14483,6 +14535,13 @@ async function mostrarPostulacionBday(evId){
     <div id="pb-msg" class="pb-err" style="text-align:center;margin-top:10px"></div>
     <div class="pb-foot" style="display:flex;align-items:center;justify-content:center;gap:8px">POWERED BY ${glLogo("neg",14,"display:inline-block;vertical-align:middle")}</div>`);
   const mark=(id,msg)=>{const el=document.getElementById(id);if(!el)return;el.classList.add("err");if(msg){const e=document.createElement("div");e.className="pb-err auto";e.textContent=msg;(id==="pb-wtsp"?el.parentElement.parentElement:el.parentElement).appendChild(e);}};
+  window._pbExt=on=>{
+    document.getElementById("pb-blq-rut").style.display=on?"none":"";
+    document.getElementById("pb-blq-ext").style.display=on?"":"none";
+    const pre=document.getElementById("pb-wa-pre"),w=document.getElementById("pb-wtsp");
+    if(pre)pre.textContent=on?"+":"+569";if(w){w.placeholder=on?"Código de país y número":"12345678";if(on)w.removeAttribute("maxlength");else w.setAttribute("maxlength","8");}
+    const l=document.getElementById("pb-foto-lbl");if(l)l.innerHTML=on?"Foto de tu pasaporte o documento <span>*</span>":"Foto de tu carnet <span>*</span>";
+  };
   // Foto del carnet: se achica en el teléfono antes de subirla (las fotos de cámara pesan varios MB)
   window._pbFotoBlob=null;
   window._pbFoto=async(inp)=>{
@@ -14509,22 +14568,29 @@ async function mostrarPostulacionBday(evId){
     const g=id=>(document.getElementById(id)?.value||"").trim();
     const nombre=g("pb-nom"),apellido=g("pb-ape"),rut=g("pb-rut"),wtsp=g("pb-wtsp").replace(/\D/g,""),email=g("pb-email").toLowerCase(),ig=normIG(g("pb-ig"));
     const fd=g("pb-fd"),fm=g("pb-fm"),fy=g("pb-fy");const fnac=fd&&fm&&fy?`${fy}-${fm}-${fd}`:"";
+    const ext=!!document.getElementById("pb-ext")?.checked,doc=g("pb-doc").toUpperCase().replace(/[^A-Z0-9]/g,""),pais=g("pb-pais");
     const msg=t=>{document.getElementById("pb-msg").textContent=t;};
     let errs=0;
     if(!nombre){mark("pb-nom","Falta tu nombre");errs++;}
     if(!apellido){mark("pb-ape","Falta tu apellido");errs++;}
     if(!fnac){mark("pb-fy","Completa tu fecha de nacimiento");errs++;}
     else if(edadDesde(fnac)<18){mark("pb-fy","Debes ser mayor de 18 años");errs++;}
-    if(!rut){mark("pb-rut","Falta tu RUT");errs++;}else if(!rutValido(rut)){mark("pb-rut","RUT inválido, revísalo");errs++;}
-    if(wtsp.length!==8){mark("pb-wtsp","Deben ser 8 dígitos");errs++;}
+    if(ext){
+      if(doc.length<5){mark("pb-doc","Escribe tu número de documento");errs++;}
+      if(!pais){mark("pb-pais","¿De qué país eres?");errs++;}
+      if(wtsp.length<8||wtsp.length>15){mark("pb-wtsp","Escribe el código de país y tu número");errs++;}
+    }else{
+      if(!rut){mark("pb-rut","Falta tu RUT");errs++;}else if(!rutValido(rut)){mark("pb-rut","RUT inválido, revísalo");errs++;}
+      if(wtsp.length!==8){mark("pb-wtsp","Deben ser 8 dígitos");errs++;}
+    }
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){mark("pb-email","Correo inválido");errs++;}
-    if(!window._pbFotoBlob){document.getElementById("pb-foto-err").textContent="⚠ Sube la foto de tu carnet";document.getElementById("pb-foto-box").classList.add("err");errs++;}
+    if(!window._pbFotoBlob){document.getElementById("pb-foto-err").textContent=ext?"⚠ Sube la foto de tu pasaporte o documento":"⚠ Sube la foto de tu carnet";document.getElementById("pb-foto-box").classList.add("err");errs++;}
     if(!document.getElementById("pb-mayor").checked){msg("Debes confirmar que eres mayor de 18 y aceptar el uso de tus datos");errs++;}
     if(errs){const first=document.querySelector(".pb-in.err, .pb-foto.err");if(first)first.scrollIntoView({behavior:"smooth",block:"center"});return;}
     const btn=document.getElementById("pb-btn");btn.disabled=true;btn.textContent="Enviando…";
     try{
-      const rutN=rut.replace(/[.\-\s]/g,"").toUpperCase();
-      const previos=await sbGet("bday_cumpleaneros",`evento_id=eq.${ev.id}&or=(email.ilike.${encodeURIComponent(email)},rut.eq.${encodeURIComponent(rutN)})`);
+      const rutN=ext?"":rut.replace(/[.\-\s]/g,"").toUpperCase();
+      const previos=await sbGet("bday_cumpleaneros",`evento_id=eq.${ev.id}&or=(email.ilike.${encodeURIComponent(email)},${ext?`documento.eq.${encodeURIComponent(doc)}`:`rut.eq.${encodeURIComponent(rutN)}`})`);
       const prev=(previos||[])[0];
       if(prev){
         if(prev.estado==="pendiente")return show(`<div class="pb-ok"><div class="ic">⏳</div><h2>Ya recibimos tu postulación</h2><p>${nombre}, tu postulación para <strong style="color:#fff">${ev.name}</strong> está en revisión. Te avisaremos por correo.</p></div>`);
@@ -14532,14 +14598,15 @@ async function mostrarPostulacionBday(evId){
         return show(`<div class="pb-ok"><div class="ic">🎂</div><h2>¡Ya estás registrado!</h2><p>${nombre}, ya tienes tu cumpleaños registrado en <strong style="color:#fff">${ev.name}</strong>. Revisa tu correo: ahí está el link de tu panel.</p></div>`);
       }
       // Subir la foto del carnet
-      const fb=window._pbFotoBlob, ext=fb.type==="image/png"?"png":"jpg";
-      const path=`bday-carnet/${ev.id}_${rutN}_${Date.now()}.${ext}`;
+      const fb=window._pbFotoBlob, extF=fb.type==="image/png"?"png":"jpg";
+      const path=`bday-carnet/${ev.id}_${rutN||doc}_${Date.now()}.${extF}`;
       const up=await fetch(`${SB_URL}/storage/v1/object/cf-comprobantes/${path}`,{method:"POST",headers:{"Authorization":"Bearer "+SB_KEY,"Content-Type":fb.type||"image/jpeg","x-upsert":"true"},body:fb});
       if(!up.ok)throw new Error("No se pudo subir la foto del carnet. Intenta de nuevo.");
       const foto_carnet=`${SB_URL}/storage/v1/object/public/cf-comprobantes/${path}`;
-      const row={id:uid(),productora_id:ev.productora_id||null,evento_id:ev.id,beneficio_id:null,nombre,apellido,fecha_nacimiento:fnac,email,rut:rutN,whatsapp:"+569"+wtsp,instagram:ig||null,foto_carnet,estado:"pendiente",datos_completos:false,created_at:now()};
+      const row={id:uid(),productora_id:ev.productora_id||null,evento_id:ev.id,beneficio_id:null,nombre,apellido,fecha_nacimiento:fnac,email,rut:rutN||null,whatsapp:(ext?"+":"+569")+wtsp,instagram:ig||null,foto_carnet,estado:"pendiente",datos_completos:false,created_at:now(),...(ext?{extranjero:true,documento:doc,pais}:{})};
       try{await sbPost("bday_cumpleaneros",[row]);}
       catch(e){
+        if(ext&&/extranjero|documento|pais/.test(String(e.message||"")))throw new Error("La postulación de extranjeros aún no está habilitada. Intenta más tarde.");
         // Si alguna columna opcional no existe en la base, reintenta sin ella
         const m=String(e.message||"").match(/'([a-z_]+)' column/)||String(e.message||"").match(/column "?([a-z_]+)"?/);
         if(m&&["instagram","rut","whatsapp"].includes(m[1])){delete row[m[1]];await sbPost("bday_cumpleaneros",[row]);}else throw e;
