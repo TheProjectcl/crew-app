@@ -15186,7 +15186,15 @@ window.amigosExportar=()=>{
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);
   const ins=(D.amigos_inscritos||[]).filter(i=>i.evento_id===currentEvId&&amigosEnLista(i));
   const q=s=>`"${String(s??"").replace(/"/g,'""')}"`;
-  const rows=[["Nombre","Apellido","RUT","Género","Fecha nacimiento","WhatsApp","Correo","Instagram","Inscrito","Ingresó","Cobro"]].concat(ins.map(i=>[i.nombre,i.apellido,i.extranjero?`${i.documento||""} (${i.pais||"extranjero"})`:fmtRut(i.rut||""),AMIGOS_GEN[i.genero]||"",i.fecha_nacimiento||"",i.whatsapp,i.email,i.instagram?"@"+i.instagram:"",i.created_at?new Date(i.created_at).toLocaleString("es-CL",{hour12:false}):"",i.llego?new Date(i.llego_at).toLocaleString("es-CL",{hour12:false}):"",i.cobro||""]));
+  const fnac=d=>d?String(d).slice(0,10).split("-").reverse().join("-"):"";
+  const rows=[["Nombre y apellido","RUT","Género","Fecha de nacimiento","Edad","WhatsApp","Correo","Instagram","Extranjero","País","Fecha de inscripción","Ingresó","Hora de ingreso","Cobro"]].concat(ins.map(i=>[
+    `${i.nombre||""} ${i.apellido||""}`.replace(/\s+/g," ").trim(),
+    i.extranjero?(i.documento||""):fmtRut(i.rut||""),
+    AMIGOS_GEN[i.genero]||"",fnac(i.fecha_nacimiento),i.fecha_nacimiento?edadDesde(String(i.fecha_nacimiento).slice(0,10)):"",
+    i.whatsapp||"",i.email||"",i.instagram?"@"+i.instagram:"",
+    i.extranjero?"Sí":"No",i.extranjero?(i.pais||""):"",
+    i.created_at?new Date(i.created_at).toLocaleString("es-CL",{hour12:false}):"",
+    i.llego?"Sí":"No",i.llego&&i.llego_at?new Date(i.llego_at).toLocaleString("es-CL",{hour12:false}):"",i.cobro||""]));
   if(rows.length<2)return toast("No hay inscritos para exportar","warn");
   toast("Generando Excel…","info");
   descargarXLSX(`lista-amigos-${(ev?.name||"evento").replace(/[^\w]+/g,"-").toLowerCase()}`,rows,"Lista de Amigos").then(()=>toast(`✓ Excel descargado (${rows.length-1} inscritos)`,"success"));
