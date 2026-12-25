@@ -448,6 +448,7 @@ html.gl-oscuro #gl-splash .gl-sp-neg{display:block}
       <div id="rt-dot" class="rt-dot" title="Tiempo real" style="width:9px;height:9px;border-radius:50%;background:#aaa"></div>
       <div id="mob-aforo-badge" class="badge b-purple" style="font-size:12px"></div>
       <span data-bell-slot></span>
+      <button id="mob-btn-panel" onclick="irPanelJefe()" style="display:none;background:rgba(255,255,255,.12);border:none;border-radius:8px;padding:5px 10px;cursor:pointer;color:#ddd;font-size:11px;font-weight:600;white-space:nowrap">Panel</button>
       <button onclick="abrirMiCuenta()" title="Mi cuenta" style="background:none;border:none;cursor:pointer;color:#aaa;font-size:16px">⚙️</button>
       <button class="btn-cambiar-perfil" onclick="cambiarPerfil()" style="display:none;background:rgba(255,255,255,.12);border:none;border-radius:8px;padding:5px 10px;cursor:pointer;color:#ddd;font-size:11px;font-weight:600;white-space:nowrap">← Volver al inicio</button>
       <button onclick="doLogout()" style="background:none;border:none;cursor:pointer;color:#aaa;font-size:16px">⏻</button>
@@ -798,6 +799,11 @@ const rm = r=>ROLE_META[r]||{label:r,badge:"gray",icon:""};
 const esColab=()=>CU?.role==="colaborador";
 const colabVeEvento=e=>{const ids=CU?.evento_ids||[];return ids.includes("*")||ids.includes(e?.id||e);};
 const COLAB_VISTAS=new Set(["eventos","puerta","listas","bday-cumpleaneros","bday-beneficios","amigos"]);
+// ── Jefe de acreditación: trabaja en el panel del evento (puerta, mesas, listas, cumpleaños, amigos, Close Friends) sin descargas ni configuración ──
+const esJefeAcr=()=>CU?.role==="door_chief"&&!window._acrSinUsuario;
+const JEFE_VISTAS=new Set(["app-puerta","eventos","puerta","guardia","aforo","vip","listas","staff-list","bday-cumpleaneros","amigos","cf-postulantes","cf-ordenes","cf-planilla"]);
+function irAppPuerta(){$("app").classList.add("hidden");initMobApp();}
+function irPanelJefe(){$("mob-app").classList.add("hidden");initAdminApp();}
 // ── Descargas: solo el dueño de la productora (las plantillas vacías se pueden bajar siempre) ──
 const puedeDescargar=()=>["owner","superadmin"].includes(CU?.role);
 function bloquearDescarga(){toast("Solo el dueño de la productora puede descargar información","warn");}
@@ -1626,7 +1632,7 @@ async function finalizarLogin(usuario,email,pass,esRestauracion){
     const role=CU.role;
     if(window._crearPassTrasLogin){window._crearPassTrasLogin=false;setTimeout(()=>mostrarCambioPassObligatorio("recuperar"),600);}
     else if(CU.must_change_pass&&!window._loginPorCodigo)setTimeout(()=>mostrarCambioPassObligatorio(),600);
-    if(["superadmin","owner","coordinator","colaborador"].includes(role)) initAdminApp();
+    if(["superadmin","owner","coordinator","colaborador"].includes(role)||esJefeAcr()) initAdminApp();
     else if(["door_chief","door_staff","vip_staff","cashier","guardia"].includes(role)) initMobApp();
     else if(role==="ambassador_chief") initJefeApp();
     else if(role==="embajador") initEmbApp();
@@ -1951,7 +1957,32 @@ function buildSidebar(){
   }
 
   const adm=["superadmin","owner","coordinator"].includes(role);
-  if(role==="colaborador"){
+  if(esJefeAcr()){
+    if(EV_DENTRO){
+      allSections.push({label:"Operación",items:[
+        {v:"puerta",icon:"id-card",label:"Acreditación"},
+        {v:"guardia",icon:"ban",label:"Escáner guardias"},
+        {v:"aforo",icon:"chart",label:"Aforo"},
+      ]});
+      allSections.push({label:"Ventas y listas",items:[
+        {v:"vip",icon:"gem",label:"Mesas VIP"},
+        {v:"listas",icon:"list",label:"Listas"},
+        {v:"staff-list",icon:"users",label:"Staff"},
+      ]});
+      allSections.push({label:"Cumpleaños y amigos",items:[
+        {v:"bday-cumpleaneros",icon:"users",label:"Cumpleañeros"},
+        {v:"amigos",icon:"users",label:"Lista de Amigos"},
+      ]});
+      allSections.push({label:"Close Friends",items:[
+        {v:"cf-postulantes",icon:"users",label:"Postulantes"},
+        {v:"cf-ordenes",icon:"card",label:"Órdenes / Pago"},
+        {v:"cf-planilla",icon:"list",label:"Planilla"},
+      ]});
+    } else {
+      allSections.push({label:"Eventos",items:[{v:"eventos",icon:"calendar",label:"Mis eventos"}]});
+    }
+    allSections.push({label:"Puerta",items:[{v:"app-puerta",icon:"id-card",label:"App de puerta (celular)"}]});
+  } else if(role==="colaborador"){
     // ── Colaborador: solo sus eventos; dentro, Listas, Cumpleaños y Lista de Amigos ──
     if(EV_DENTRO){
       allSections.push({label:"Listas",items:[
@@ -2057,6 +2088,10 @@ function entrarEvento(evId,vista){
     if(!colabVeEvento(ev)){toast("No tienes acceso a ese evento","error");return;}
     if(eventoTermino(ev)){toast("Ese evento ya terminó","info");return;}
     vista=COLAB_VISTAS.has(vista)?vista:"listas";
+  }
+  if(esJefeAcr()){
+    if(eventoTermino(ev)){toast("Ese evento ya terminó","info");return;}
+    vista=JEFE_VISTAS.has(vista)?vista:"puerta";
   }
   if(eventoTermino(ev)){abrirResumenEvento(evId);return;} // los pasados abren su cierre (solo lectura)
   EV_DENTRO=evId;currentEvId=evId;
@@ -2642,6 +2677,7 @@ function inyectarBannerImpersonacion(){
 // VIEWS OBJECT
 // ═══════════════════════════════════
 const VIEWS={};
+VIEWS["app-puerta"]=()=>irAppPuerta();
 
 // ── CREW GLOBAL DASHBOARD (superadmin) ──
 VIEWS["crew-global"]=()=>{
@@ -4300,7 +4336,7 @@ async function forzarValidacion(eid,cant,modo){
 // el aforo se actualice automáticamente. Todo queda en audit_log con motivo y autor.
 // Solo roles coordinator/owner/superadmin pueden invalidar.
 function puedeInvalidar(){
-  return ["coordinator","owner","superadmin"].includes(CU?.role);
+  return ["coordinator","owner","superadmin"].includes(CU?.role)||esJefeAcr();
 }
 
 function abrirInvalidacion(eid){
@@ -4597,7 +4633,7 @@ VIEWS.vip=()=>{
       <div class="page-title">Mesas VIP</div>
       <div style="display:flex;gap:8px">
         <button class="btn" onclick="goView('bloqueo')">🚫 Lista bloqueo</button>
-        <button class="btn btn-primary" onclick="openGestionTiposMesa()">⚙ Configurar mesas</button>
+        ${esJefeAcr()?"":`<button class="btn btn-primary" onclick="openGestionTiposMesa()">⚙ Configurar mesas</button>`}
       </div>
     </div>
 
@@ -5293,7 +5329,7 @@ async function aprobarPerfil(mesaId,idx){
 }
 // Solo coordinador/owner/superadmin pueden reemplazar a alguien en una mesa cerrada
 function puedeEditarPerfilMesa(){
-  return ["superadmin","owner","coordinator"].includes(CU?.role);
+  return ["superadmin","owner","coordinator"].includes(CU?.role)||esJefeAcr();
 }
 function openEditarPerfilMesa(mesaId,idx){
   if(!puedeEditarPerfilMesa()){toast("Solo coordinador o productora pueden modificar perfiles","error");return;}
@@ -6143,8 +6179,8 @@ function openEditEntry(eid,lid){
   const ev=D.eventos.find(x=>x.id===l.event_id);
   const puls=ev?.pulseras||[];
   // Permisos: door_staff/door_chief = edición limitada; coordinator/owner/superadmin = todo
-  const esStaffPuerta=["door_staff","door_chief"].includes(CU.role);
-  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role);
+  const esStaffPuerta=CU.role==="door_staff"||(CU.role==="door_chief"&&!esJefeAcr());
+  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role)||esJefeAcr();
   if(!esStaffPuerta&&!esAdmin){toast("No tienes permisos para editar","error");return;}
 
   openModal(`Editar — ${e.name}`,`
@@ -6171,8 +6207,8 @@ function openEditEntry(eid,lid){
 
 async function saveEditEntry(eid,lid){
   const e=D.acc_entries.find(x=>x.id===eid);if(!e)return;
-  const esStaffPuerta=["door_staff","door_chief"].includes(CU.role);
-  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role);
+  const esStaffPuerta=CU.role==="door_staff"||(CU.role==="door_chief"&&!esJefeAcr());
+  const esAdmin=["coordinator","owner","superadmin","colaborador"].includes(CU.role)||esJefeAcr();
   if(!esStaffPuerta&&!esAdmin){toast("No tienes permisos","error");return;}
 
   const name=($("ee-name")?.value||"").trim();
@@ -7046,7 +7082,7 @@ VIEWS.eventos=()=>{
             <div style="font-size:16px;font-weight:600">${ev.name} ${ev.archivado?badge("🗄 Archivado","gray"):""}</div>
             <div style="font-size:12px;color:#888;margin-top:3px">${ev.date} · ${ev.start_time||"23:00"}–${ev.end_time||"06:00"}${ev.venue?" · "+ev.venue:""}${ev.max_capacity?" · "+ev.max_capacity+" máx":""}</div>
             <div style="font-size:12px;color:#888;margin-top:2px">${checked}/${entries.length} acreditados · ${D.vip_tables.filter(t=>t.event_id===ev.id).length} mesas</div>
-            ${pasado&&ev.cierre&&!esColab()?(()=>{const c=ev.cierre;const warn=(c.mesas_comprobante_sin_revisar||0)+(c.cf_comprobante_sin_conciliar||0)+(c.comprobantes_emb_sin_revisar||0);
+            ${pasado&&ev.cierre&&!esColab()&&!esJefeAcr()?(()=>{const c=ev.cierre;const warn=(c.mesas_comprobante_sin_revisar||0)+(c.cf_comprobante_sin_conciliar||0)+(c.comprobantes_emb_sin_revisar||0);
               return `<div style="margin-top:8px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;font-size:11px;color:#444;line-height:1.7" onclick="event.stopPropagation()">
                 <div style="font-weight:700;color:#111">🏁 Cierre del evento · ${new Date(c.at).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false})}</div>
                 🍾 Mesas: <strong>${c.mesas_vendidas}</strong> vendidas de ${c.mesas_total}${c.mesas_no_vendidas?` · ${c.mesas_no_vendidas} no vendidas`:""}<br>
@@ -7059,7 +7095,7 @@ VIEWS.eventos=()=>{
             ${badge({active:"Activo",draft:"Borrador",closed:"🏁 Finalizado",cancelled:"❌ Cancelado"}[ev.status]||ev.status,{active:"teal",draft:"amber",closed:"gray",cancelled:"red"}[ev.status]||"gray")}
             ${pasado?"":`<button class="btn btn-primary" style="font-size:12px;padding:5px 14px;font-weight:700" onclick="entrarEvento('${ev.id}')">Entrar →</button>`}
             ${["superadmin","owner","coordinator","cashier"].includes(CU.role)?`<button class="btn" style="font-size:11px;padding:4px 10px;font-weight:600" onclick="abrirResumenEvento('${ev.id}')">📊 Cierre</button>`:""}
-            ${esColab()?"":pasado
+            ${esColab()||esJefeAcr()?"":pasado
               ? `<button class="btn" style="font-size:11px;padding:4px 10px" onclick="restaurarEvento('${ev.id}')">Restaurar</button>${["superadmin","owner"].includes(CU.role)?`<button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="openEliminarEvento('${ev.id}')">🗑 Eliminar</button>`:""}`
               : `<button class="btn" style="font-size:11px;padding:4px 10px" onclick="openEditarEvento('${ev.id}')">Editar</button>
                  <button class="btn" style="font-size:11px;padding:4px 10px" onclick="openLayoutEvento('${ev.id}')">Layout</button>
@@ -7069,7 +7105,7 @@ VIEWS.eventos=()=>{
         <div style="border-top:1px solid #f0f0f0;padding-top:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
             <div style="font-size:12px;font-weight:600;color:#555">🎫 Pulseras (${pulseras.length})</div>
-            ${pasado?"":`<button class="btn" style="padding:3px 10px;font-size:11px" onclick="openGestionPulseras('${ev.id}')">Gestionar</button>`}
+            ${pasado||esJefeAcr()?"":`<button class="btn" style="padding:3px 10px;font-size:11px" onclick="openGestionPulseras('${ev.id}')">Gestionar</button>`}
           </div>
           ${pulseras.length
             ?`<div style="display:flex;gap:6px;flex-wrap:wrap">${pulseras.map(p=>`<div style="display:flex;align-items:center;gap:4px;padding:3px 10px;border-radius:20px;background:${p.color}15;border:1px solid ${p.color}40;font-size:12px;font-weight:500;color:${p.color}"><div style="width:8px;height:8px;border-radius:50%;background:${p.color}"></div>${p.nombre}</div>`).join("")}</div>`
@@ -7971,6 +8007,7 @@ async function procesarCSV(text){
 // ═══════════════════════════════════
 function initMobApp(){
   $("mob-app").classList.remove("hidden");
+  const bp=$("mob-btn-panel");if(bp)bp.style.display=esJefeAcr()?"":"none";
   $("mob-role-label").textContent=rm(CU.role).label.toUpperCase();
   $("mob-prod-name").textContent=CP?.nombre||"Guestly";
   // Poblar selector de evento con los eventos activos/próximos de la productora
@@ -15076,7 +15113,7 @@ function amigosRender(){
         <td style="font-size:12px;color:var(--ink-4)">${i.created_at?new Date(i.created_at).toLocaleString("es-CL",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false}):""}</td>
         <td style="text-align:right;white-space:nowrap"><button class="btn btn-success" style="font-size:11px;padding:4px 10px" onclick="amigosResolver('${i.id}','aprobado')">Aprobar</button> <button class="btn" style="font-size:11px;padding:4px 10px;color:#b91c1c;border-color:#fca5a5" onclick="amigosResolver('${i.id}','rechazado')">Rechazar</button></td>
       </tr>`).join("")}</tbody></table></div></div>`:""}
-    <div class="card" style="margin-bottom:14px">
+    <div class="card" style="margin-bottom:14px;${esJefeAcr()?"display:none":""}">
       <div class="sec-header"><div class="sec-title">Beneficio de este evento</div>
         <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="am-activo" ${!cfg||cfg.activo!==false?"checked":""}> Inscripciones abiertas</label></div>
       <div style="font-size:12px;color:var(--ink-4);margin:-4px 0 12px">Lo que paga cada inscrito en la puerta según su género, hasta la hora tope. Después de esa hora paga el precio normal. Escribe el precio solo con números (ej. 10000). Déjalo vacío si ese género no tiene beneficio.</div>
@@ -16315,6 +16352,7 @@ function qrCorreoTxt(on){return on
   ?"Activado: el correo trae su QR y dice que con ese QR ingresa al evento, mostrándolo en la puerta o en acreditación junto a su carnet."
   :"Desactivado: el correo solo confirma que está en la lista y que debe presentar su carnet en la puerta o en acreditación.";}
 function qrCorreoToggleHtml(ev,mod){
+  if(esJefeAcr())return ""; // configuración del evento: solo dueño y coordinador
   if(!ev)return "";const on=qrCorreoOn(ev,mod);
   return `<div class="card" style="margin-bottom:14px;padding:14px 16px">
     <label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer">
@@ -18124,7 +18162,11 @@ else if(_esPortadaPublica||(_cfUrl.has("inicio")&&/^\/(index\.html)?$/.test(loca
 // ── Guardia de navegación en dos niveles (envuelve a todos los parches de goView) ──
 const _goViewNav=goView;
 goView=function(v){
-  const panel=CU&&["superadmin","owner","coordinator","colaborador"].includes(CU.role)&&!(CU.role==="superadmin"&&!CP);
+  const panel=CU&&(["superadmin","owner","coordinator","colaborador"].includes(CU.role)||esJefeAcr())&&!(CU.role==="superadmin"&&!CP);
+  if(esJefeAcr()){
+    if(!JEFE_VISTAS.has(v))v=EV_DENTRO?"puerta":"eventos";
+    if(v!=="eventos"&&!EV_DENTRO)v="eventos";
+  }
   if(CU?.role==="colaborador"){
     if(EV_DENTRO&&!colabVeEvento(EV_DENTRO))salirEvento(false);
     if(!COLAB_VISTAS.has(v))v=EV_DENTRO?"listas":"eventos";
