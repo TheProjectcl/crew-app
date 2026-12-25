@@ -688,7 +688,23 @@ async function sbPostUserTolerante(u){
   try{return await sbPost("users",[u]);}
   catch(e){if(/must_change_pass/.test(e.message||"")){const {must_change_pass,...sin}=u;return await sbPost("users",[sin]);}throw e;}
 }
-const sbGet = async(t,p="")=>{const sep=p?"&":"";const url=`${SB_URL}/rest/v1/${t}?${p}${sep}limit=100000`;const r=await fetch(url,{headers:{...HDR,"Range-Unit":"items","Range":"0-99999"}});if(!r.ok)throw new Error(await r.text());return r.json();};
+// Supabase entrega como máximo 1000 filas por consulta: se piden de a 1000 hasta traer todas (ordenadas por id para no saltarse ni repetir filas)
+const sbGet = async(t,p="")=>{
+  let lim=Infinity;const m=p.match(/(?:^|&)limit=(\d+)/);if(m){lim=+m[1];p=p.replace(/(^|&)limit=\d+/,"").replace(/^&/,"");}
+  const run=async(ord)=>{
+    const q=p+(ord?(p?"&":"")+"order=id.asc":"");const out=[];const PG=1000;
+    for(let off=0;off<lim;off+=PG){
+      const n=Math.min(PG,lim-off);
+      const r=await fetch(`${SB_URL}/rest/v1/${t}?${q}${q?"&":""}limit=${n}&offset=${off}`,{headers:HDR});
+      if(!r.ok)throw new Error(await r.text());
+      const j=await r.json();if(!Array.isArray(j))return j;
+      out.push(...j);if(j.length<n)break;
+    }
+    return out;
+  };
+  if(/(^|&)order=/.test(p))return run(false);
+  try{return await run(true);}catch(e){if(/42703|column|does not exist|failed to parse order/i.test(e.message||""))return run(false);throw e;}
+};
 const sbPost = async(t,b)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}`,{method:"POST",headers:{...HDR,"Prefer":"return=representation"},body:JSON.stringify(b)});if(!r.ok)throw new Error(await r.text());return r.json();};
 const sbPatch = async(t,m,b)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}?${m}`,{method:"PATCH",headers:{...HDR,"Prefer":"return=representation"},body:JSON.stringify(b)});if(!r.ok)throw new Error(await r.text());return r.json();};
 const sbDelete = async(t,m)=>{const r=await fetch(`${SB_URL}/rest/v1/${t}?${m}`,{method:"DELETE",headers:HDR});if(!r.ok)throw new Error(await r.text());};
