@@ -725,6 +725,18 @@ let EV_DENTRO = null; // evento en el que el usuario "entró" (navegación en do
 const uid = ()=>crypto.randomUUID();
 const now = ()=>new Date().toISOString();
 const acrNorm=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[.\-\s]/g,"");
+// Búsqueda tolerante: sin importar tildes, mayúsculas ni el orden de las palabras ("jose perez" encuentra "José Luis Pérez").
+// Cada palabra buscada tiene que aparecer en alguno de los campos; el RUT se compara sin puntos ni guion.
+const busqTxt=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9@._+\s-]/g," ").replace(/\s+/g," ").trim();
+function acrMatch(q){
+  const pal=busqTxt(q).split(" ").filter(Boolean),compacto=acrNorm(q);
+  if(!pal.length)return ()=>true;
+  return (...vals)=>{
+    const hay=busqTxt(vals.join(" "));
+    if(pal.every(w=>hay.includes(w)))return true;
+    return compacto.length>=3&&vals.some(v=>acrNorm(v).includes(compacto));
+  };
+}
 const fmtDT = s=>s?new Date(s).toLocaleString("es-CL",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hour12:false}):"—";
 const fmtT  = s=>s?new Date(s).toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false}):"—";
 const fmtM  = n=>"$"+(n||0).toLocaleString("es-CL");
@@ -3537,9 +3549,9 @@ function renderAcrTotal(q){
   const el=$("acr-total");if(!el)return;
   if(q!==undefined)_acrTotalQ=q;
   const items=acrTotalItems();
-  const nq=acrNorm(_acrTotalQ||"");
+  const nq=acrNorm(_acrTotalQ||""),mq=acrMatch(_acrTotalQ||"");
   const vis=items.filter(it=>_acrTotalSeg==="all"||it.seg===_acrTotalSeg)
-    .filter(it=>!nq||acrNorm(it.nombre).includes(nq)||acrNorm(it.rut).includes(nq)||acrNorm(it.origen).includes(nq)||acrNorm(it.sub).includes(nq));
+    .filter(it=>!nq||mq(it.nombre,it.rut,it.origen,it.sub,it.email,it.doc));
   const tot=items.reduce((s,i)=>s+i.entradas,0), ing=items.reduce((s,i)=>s+i.usadas,0);
   const segNames={all:"Todos",listas:"👥 Listas",mesas:"🍾 Mesas",cf:"🌸 Close Friends",bday:"🎂 Cumpleaños",amigos:"🤝 Amigos",staff:"🪪 Staff"};
   const cnt=seg=>items.filter(i=>i.seg===seg).length;
@@ -3586,13 +3598,13 @@ function renderAcrStaff(q){
   if(q!==undefined)_acrStaffQ=q;
   const ev=D.eventos.find(e=>e.id===currentEvId);
   const listas=D.acc_lists.filter(l=>l.event_id===currentEvId&&l.type==="staff").sort((a,b)=>(a.name||"").localeCompare(b.name||"","es"));
-  const nq=acrNorm(_acrStaffQ||"");
+  const nq=acrNorm(_acrStaffQ||""),mq=acrMatch(_acrStaffQ||"");
   let total=0,dentro=0,personas=0,personasDentro=0;
   const bloques=listas.map(l=>{
     const ents=D.acc_entries.filter(e=>e.event_id===currentEvId&&e.list_id===l.id).sort((a,b)=>(a.name||"").localeCompare(b.name||"","es"));
     ents.forEach(e=>{const t=1+(e.companions||0),u=e.entradas_usadas||0;total+=t;dentro+=u;personas++;if(u>0)personasDentro++;});
-    const listaMatch=!nq||acrNorm(l.name).includes(nq);
-    const vis=listaMatch?ents:ents.filter(e=>acrNorm(e.name).includes(nq)||acrNorm(getRut(e)).includes(nq));
+    const listaMatch=!nq||mq(l.name);
+    const vis=listaMatch?ents:ents.filter(e=>mq(e.name,getRut(e)));
     if(nq&&!listaMatch&&!vis.length)return "";
     const filas=vis.map(e=>{
       const puls=getPulsera(e,ev);const rut=getRut(e);
@@ -3662,8 +3674,8 @@ function renderAcrCF(q){
   const posts=D.cf_postulantes||[];
   const filas=ords.map(o=>{const p=posts.find(x=>x.id===o.postulante_id)||{};return {o,p,nombre:`${p.nombre||""} ${p.apellido||""}`.trim()||"(sin nombre)",rut:p.rut||"",codigo:o.codigo||""};})
     .sort((a,b)=>a.nombre.localeCompare(b.nombre,"es"));
-  const nq=acrNorm(_acrCfQ||"");
-  const vis=nq?filas.filter(f=>acrNorm(f.nombre).includes(nq)||acrNorm(f.rut).includes(nq)||acrNorm(f.codigo).includes(nq)):filas;
+  const nq=acrNorm(_acrCfQ||""),mq=acrMatch(_acrCfQ||"");
+  const vis=nq?filas.filter(f=>mq(f.nombre,f.rut,f.codigo)):filas;
   const total=filas.length, dentro=filas.filter(f=>f.o.ingreso_at).length, porConciliar=filas.filter(f=>f.o.estado!=="conciliado").length;
   el.innerHTML=`
     <div class="card" style="margin-bottom:14px;background:#fdf2f8;padding:12px 16px;border-left:4px solid #EC4899">
@@ -3734,8 +3746,8 @@ function renderAcrBday(q){
   const cumps=todosCumps.filter(bdayActivo).sort((a,b)=>`${a.nombre} ${a.apellido}`.localeCompare(`${b.nombre} ${b.apellido}`,"es"));
   const inactivos=todosCumps.length-cumps.length;
   const invsAll=D.bday_invitados||[];
-  const nq=acrNorm(_acrBdayQ||"");
-  const match=(nombre,rut)=>!nq||acrNorm(nombre).includes(nq)||acrNorm(rut||"").includes(nq);
+  const nq=acrNorm(_acrBdayQ||""),mq=acrMatch(_acrBdayQ||"");
+  const match=(nombre,rut)=>!nq||mq(nombre,rut||"");
   let totalInv=0,dentroInv=0,cumpsDentro=0;
   const bloques=cumps.map(c=>{
     const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);
@@ -3839,8 +3851,8 @@ function renderAcrMesas(q){
     const pulserasPagadas=(m.solicitudes_pulseras||[]).filter(l=>l.estado==="pagado").flatMap(l=>(l.personas||[]).filter(pp=>pp.estado==="aprobada").map(pp=>({...pp,_tipo:"pulsera_extra",_lote_id:l.id})));
     return [...perfilesMesa,...pulserasPagadas];
   };
-  const nq=acrNorm(_acrMesasQ||"");
-  const match=(nombre,rut)=>!nq||acrNorm(nombre).includes(nq)||acrNorm(rut||"").includes(nq);
+  const nq=acrNorm(_acrMesasQ||""),mq=acrMatch(_acrMesasQ||"");
+  const match=(nombre,rut)=>!nq||mq(nombre,rut||"");
   let totalInv=0,totalLleg=0,mesasConGente=0;
   const bloques=mesas.map(m=>{
     const total=m.price||0, pagado=m.amount_paid||0, saldo=Math.max(total-pagado,0);
@@ -3848,7 +3860,7 @@ function renderAcrMesas(q){
     const llegados=todos.filter(p=>p.llego).length;
     totalInv+=todos.length;totalLleg+=llegados;if(llegados>0)mesasConGente++;
     const botEnt=!!m.botellas_entregadas;
-    const mesaMatch=!nq||acrNorm(`mesa ${m.table_num} ${m.responsible_name||""}`).includes(nq);
+    const mesaMatch=!nq||mq(`mesa ${m.table_num}`,m.responsible_name||"");
     const vis=todos.map((p,idx)=>({p,idx})).filter(({p})=>mesaMatch||match(`${p.nombre||p.name||""} ${p.apellido||""}`,p.rut));
     if(nq&&!mesaMatch&&!vis.length)return "";
     const pulsera=pulseraDeMesa(m);
@@ -4029,8 +4041,8 @@ async function marcarInvitadoMesa(mid,pid,idx,llego,loteIdExtra){
 function searchAcc(q){
   const el=$("search-res");if(!el)return;
   if(!q.trim()){el.innerHTML="";return;}
-  const qn=q.toLowerCase().trim(), qr=normRut(q);
-  const res=D.acc_entries.filter(e=>e.event_id===currentEvId&&(e.name.toLowerCase().includes(qn)||(getRut(e)&&normRut(getRut(e)).includes(qr)&&qr.length>=2))).slice(0,6);
+  const qn=q.toLowerCase().trim(), qr=normRut(q), mqA=acrMatch(q);
+  const res=D.acc_entries.filter(e=>e.event_id===currentEvId&&(mqA(e.name)||(getRut(e)&&normRut(getRut(e)).includes(qr)&&qr.length>=2))).slice(0,6);
   // Incluir invitados bday aprobados
   const bdayRes=typeof bdayBuscarEnAcreditacion==="function"?bdayBuscarEnAcreditacion(q,currentEvId).slice(0,4):[];
   const ev=D.eventos.find(e=>e.id===currentEvId);
@@ -5775,8 +5787,8 @@ VIEWS.bloqueo=(q)=>{
   const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
   const todos=(D.lista_bloqueo||[]).filter(b=>b.productora_id===prodId);
   if(q!==undefined)_blQ=q;
-  const nq=acrNorm(_blQ||"");
-  const lista=nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email,b.evento_nombre].some(v=>acrNorm(v).includes(nq))):todos;
+  const nq=acrNorm(_blQ||""),mq=acrMatch(_blQ||"");
+  const lista=nq?todos.filter(b=>mq(b.nombre,b.rut,b.motivo,b.email,b.evento_nombre)):todos;
   const hoyISO=new Date().toLocaleDateString("en-CA");
   const vigentes=todos.filter(b=>!b.vence||b.vence>=hoyISO).length;
   $("main-content").innerHTML=`
@@ -5880,8 +5892,8 @@ async function delBloqueo(bid){
 async function exportarBloqueo(){
   const prodId=CU.role==="superadmin"?(CP?.id||null):CU.productora_id;
   const todos=(D.lista_bloqueo||[]).filter(b=>b.productora_id===prodId);
-  const nq=acrNorm(_blQ||"");
-  const lista=(nq?todos.filter(b=>[b.nombre,b.rut,b.motivo,b.email].some(v=>acrNorm(v).includes(nq))):todos)
+  const nq=acrNorm(_blQ||""),mq=acrMatch(_blQ||"");
+  const lista=(nq?todos.filter(b=>mq(b.nombre,b.rut,b.motivo,b.email)):todos)
     .slice().sort((a,b)=>(a.nombre||"").localeCompare(b.nombre||"","es"));
   if(!lista.length){toast("No hay personas para exportar","warn");return;}
   const hoyISO=new Date().toLocaleDateString("en-CA");
@@ -8299,8 +8311,8 @@ function renderMobCheckin(mc){
 }
 function mobSearch(q){
   const el=$("mob-res");if(!el)return;if(!q.trim()){el.innerHTML="";return;}
-  const qn=q.toLowerCase().trim(), qr=normRut(q);
-  const res=D.acc_entries.filter(e=>e.event_id===currentEvId&&(e.name.toLowerCase().includes(qn)||(getRut(e)&&normRut(getRut(e)).includes(qr)&&qr.length>=2))).slice(0,6);
+  const qn=q.toLowerCase().trim(), qr=normRut(q), mqA=acrMatch(q);
+  const res=D.acc_entries.filter(e=>e.event_id===currentEvId&&(mqA(e.name)||(getRut(e)&&normRut(getRut(e)).includes(qr)&&qr.length>=2))).slice(0,6);
   const ev=D.eventos.find(ev=>ev.id===currentEvId);
   if(!res.length){el.innerHTML=`<div class="ci-card ci-err"><div style="font-size:36px">❌</div><div style="font-size:15px;font-weight:700;color:#991B1B;margin-top:6px">No encontrado</div></div>`;return;}
   el.innerHTML=res.map(e=>{
@@ -12434,7 +12446,7 @@ VIEWS["base-datos"]=async()=>{
     if(fContacto==="ingreso")f=f.filter(p=>p.ingresos.size>0);
     if(fContacto==="pendiente")f=f.filter(p=>!p.nombre);
     if(fDesde||fHasta)f=f.filter(p=>{if(!p.fecha_nacimiento)return false;const fn=p.fecha_nacimiento.slice(5);if(fDesde&&fHasta)return fDesde<=fHasta?(fn>=fDesde&&fn<=fHasta):(fn>=fDesde||fn<=fHasta);if(fDesde)return fn>=fDesde;return fn<=fHasta;});
-    if(q){const nq=acrNorm(q);f=f.filter(p=>[p.nombre+" "+p.apellido,p.rut,p.email,p.instagram,p.whatsapp].some(v=>acrNorm(v||"").includes(nq)));}
+    if(q){const mq=acrMatch(q);f=f.filter(p=>mq(p.nombre+" "+p.apellido,p.rut,p.email,p.instagram,p.whatsapp));}
     f=[...f].sort((a,b)=>(a.nombre+" "+a.apellido).localeCompare(b.nombre+" "+b.apellido,"es"));
     window._bdFiltrados=f;
     const conMail=f.filter(p=>p.email).length;
@@ -14303,18 +14315,18 @@ if(typeof initAdminApp==="function"){
 // Se llama desde la vista de puerta para incluir bday invitados en la búsqueda
 window.bdayBuscarEnAcreditacion=(query, eventoId)=>{
   const norm=s=>(s||"").toLowerCase().trim();
-  const q=norm(query), qr=normRut(query);
+  const q=norm(query), qr=normRut(query), mqB=acrMatch(query);
   if(!q||q.length<2)return[];
   const matchRut=r=>qr.length>=2&&r&&normRut(r).includes(qr);
   // Cumpleañeros del evento (fila amarilla)
   const cumps=(D.bday_cumpleaneros||[]).filter(c=>c.evento_id===eventoId&&bdayActivo(c))
-    .filter(c=>norm(c.nombre+" "+c.apellido).includes(q)||norm(c.email).includes(q)||matchRut(c.rut))
+    .filter(c=>mqB(c.nombre+" "+c.apellido,c.email,c.documento)||matchRut(c.rut))
     .map(c=>{const ben=(D.bday_beneficios||[]).find(b=>b.id===c.beneficio_id);const covers=ben?.covers_cumple??1;
       return {...c,tipo:"cumpleanero",covers,info:`🎂 Cumpleañero/a · ${ben?.nombre||""} · ${covers} cover${covers===1?"":"s"}`};});
   const invs=(D.bday_invitados||[])
     .filter(i=>{const c=(D.bday_cumpleaneros||[]).find(c=>c.id===i.cumpleanero_id);return c&&c.evento_id===eventoId&&bdayActivo(c);})
     .filter(i=>i.estado==="aprobado")
-    .filter(i=>norm(i.nombre+" "+i.apellido).includes(q)||norm(i.email).includes(q)||matchRut(i.rut))
+    .filter(i=>mqB(i.nombre+" "+i.apellido,i.email,i.documento)||matchRut(i.rut))
     .map(i=>{
       const c=(D.bday_cumpleaneros||[]).find(x=>x.id===i.cumpleanero_id);
       const ben=(D.bday_beneficios||[]).find(b=>b.id===c?.beneficio_id);
@@ -15089,8 +15101,8 @@ function amigosRender(){
   const ins=todosIns.filter(amigosEnLista);
   const link=amigosLink(ev.id);
   const h=ins.filter(i=>i.genero==="m"),m=ins.filter(i=>i.genero==="f"),dentro=ins.filter(i=>i.llego);
-  const nq=acrNorm(_amQ);
-  const vis=ins.filter(i=>_amGenF==="todos"||i.genero===_amGenF).filter(i=>!nq||[`${i.nombre} ${i.apellido}`,i.rut,i.documento,i.email,i.instagram,i.whatsapp].some(v=>acrNorm(v||"").includes(nq)));
+  const nq=acrNorm(_amQ),mq=acrMatch(_amQ);
+  const vis=ins.filter(i=>_amGenF==="todos"||i.genero===_amGenF).filter(i=>!nq||mq(`${i.nombre} ${i.apellido}`,i.rut,i.documento,i.email,i.instagram,i.whatsapp));
   const v=(k,d="")=>cfg&&cfg[k]!==null&&cfg[k]!==undefined?cfg[k]:d;
   const fila=(g,lbl)=>{const k=g==="f"?"mujer":"hombre";return `<div style="display:grid;grid-template-columns:90px 190px 210px auto;gap:14px;align-items:end;margin-bottom:10px;justify-content:start">
       <div style="font-weight:700;padding-bottom:9px">${lbl}</div>
@@ -15287,8 +15299,8 @@ function renderAcrAmigos(q){
   if(q!==undefined)_acrAmigosQ=q;
   const ev=(D.eventos||[]).find(e=>e.id===currentEvId);const cfg=D.amigos_cfg?.[currentEvId];
   const items=amigosItemsPuerta("renderAcrAmigos()");
-  const nq=acrNorm(_acrAmigosQ||"");
-  const vis=items.filter(it=>!nq||acrNorm(it.nombre).includes(nq)||acrNorm(it.rut).includes(nq));
+  const nq=acrNorm(_acrAmigosQ||""),mq=acrMatch(_acrAmigosQ||"");
+  const vis=items.filter(it=>!nq||mq(it.nombre,it.rut));
   const bH=amigosEvaluar(ev,cfg,"m"),bM=amigosEvaluar(ev,cfg,"f");
   el.innerHTML=`
     <div class="card" style="margin-bottom:14px;background:#f0fdfa;padding:12px 16px;border-left:4px solid #0f766e">
