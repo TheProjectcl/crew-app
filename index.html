@@ -10080,6 +10080,22 @@ async function enviarPostulacionCF(eventoId, productora_id){
       sbGet("cf_config",`evento_id=eq.${eventoId}`).catch(()=>[])
     ]);
     const cfgP=cfgArrP?.[0]||null, directa=!!cfgP?.compra_directa;
+    // Compra directa: si ya se había inscrito (cerró la página o perdió el link), se le devuelve a su compra en vez de dar error
+    if(directa){
+      const previa=existing.find(p=>p.estado==="aprobado"&&p.buy_token&&(normRUT(p.rut)===rut||(p.email||"").toLowerCase()===email.toLowerCase()||normIG(p.instagram)===ig));
+      if(previa){
+        const mismoTitular=normRUT(previa.rut)===rut&&(previa.email||"").toLowerCase()===email.toLowerCase();
+        const linkP=`${CF_APP_URL}?cf_buy=${previa.buy_token}`;
+        if(mismoTitular){location.href=`?cf_buy=${previa.buy_token}`;return;}
+        // Datos que no calzan del todo: el link se reenvía solo al correo con que se inscribió (nadie más puede tomar su compra)
+        try{
+          const evA=await sbGet("eventos",`id=eq.${eventoId}`);const evD=evA?.[0]||{};
+          await sendEmail(previa.email,`Tu link para comprar tu entrada${evD.name?" — "+evD.name:""}`,glMail.aprobado({nombre:previa.nombre,mensaje:cfgP.msg_aprobacion,tipo:previa.tipo_entrada||"",link:linkP,horas:cfgP.horas_vencimiento||24,cierre:cfgP.cierre_venta,validez:cfValidezTxt(cfgP,evD)}));
+        }catch(e){console.warn("reenvío compra directa:",e);}
+        const em=String(previa.email||"");const at=em.indexOf("@");const oculto=at>1?em[0]+"•••"+em.slice(at-1):em;
+        return fail(`Ya tienes una inscripción para este evento. Te reenviamos el link de compra a ${oculto}.`);
+      }
+    }
     const norm = s=>(s||"").toLowerCase().replace(/[.\-\s]/g,"");
     if(existing.find(p=>normRUT(p.rut)===rut)) return fail("Ya existe una postulación con este RUT para este evento.");
     if(existing.find(p=>normIG(p.instagram)===ig)) return fail("Ya existe una postulación con este Instagram para este evento.");
