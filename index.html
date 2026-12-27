@@ -10003,7 +10003,7 @@ function mostrarRegistroCF(eventoId){
             <div class="ev-name">${ev.name||"Evento"}</div>
             <div class="ev-date">${evDate}${ev.venue?" · "+ev.venue:""}</div>
           </div>
-          <div class="cf-subtitle">Postula para acceder a precio especial. Solo mujeres mayores de 18 años.</div>
+          <div class="cf-subtitle">${cfg.compra_directa?"Inscríbete y compra tu entrada a precio especial.":"Postula para acceder a precio especial."} Solo mujeres mayores de 18 años.</div>
           ${cfHorarioHtml(cfg,ev)}
           <div id="cf-form-err" class="cf-err" style="display:none"></div>
           <label>Nombre *</label>
@@ -10074,10 +10074,12 @@ async function enviarPostulacionCF(eventoId, productora_id){
   const fail=m=>{btn.disabled=false;btn.textContent="Enviar postulación";return fail(m);};
   try{
     // Verificar duplicados y blocklist
-    const [existing, bloqueados] = await Promise.all([
+    const [existing, bloqueados, cfgArrP] = await Promise.all([
       sbGet("cf_postulantes",`evento_id=eq.${eventoId}`),
-      sbGet("lista_bloqueo",`productora_id=eq.${productora_id}`)
+      sbGet("lista_bloqueo",`productora_id=eq.${productora_id}`),
+      sbGet("cf_config",`evento_id=eq.${eventoId}`).catch(()=>[])
     ]);
+    const cfgP=cfgArrP?.[0]||null, directa=!!cfgP?.compra_directa;
     const norm = s=>(s||"").toLowerCase().replace(/[.\-\s]/g,"");
     if(existing.find(p=>normRUT(p.rut)===rut)) return fail("Ya existe una postulación con este RUT para este evento.");
     if(existing.find(p=>normIG(p.instagram)===ig)) return fail("Ya existe una postulación con este Instagram para este evento.");
@@ -10087,12 +10089,26 @@ async function enviarPostulacionCF(eventoId, productora_id){
     if(bloq) return fail("No es posible procesar tu postulación en este momento.");
 
     const id = uid();
+    // Compra directa: queda aprobada al inscribirse y pasa de inmediato a comprar
+    const token = directa ? cfToken() : null;
+    const tipoDir = directa ? ((cfgP.tipos_entrada||[])[0]||null) : null;
+    const nowIso=new Date().toISOString();
     await sbPost("cf_postulantes",[{
       id, evento_id:eventoId, productora_id, nombre, apellido,
       rut, instagram:ig, whatsapp:wa, fecha_nacimiento:dob, email,
-      estado:"pendiente", created_at:new Date().toISOString(),
-      buy_token:null, aprobado_por:null, motivo_rechazo:null
+      estado:directa?"aprobado":"pendiente", created_at:nowIso,
+      buy_token:token, aprobado_por:directa?"compra_directa":null, motivo_rechazo:null,
+      ...(directa&&tipoDir?{tipo_entrada:tipoDir}:{})
     }]);
+    if(directa){
+      const link=`${CF_APP_URL}?cf_buy=${token}`;
+      try{
+        const evA=await sbGet("eventos",`id=eq.${eventoId}`);const evD=evA?.[0]||{};
+        await sendEmail(email,`Tu link para comprar tu entrada${evD.name?" — "+evD.name:""}`,glMail.aprobado({nombre,mensaje:cfgP.msg_aprobacion,tipo:tipoDir||"",link,horas:cfgP.horas_vencimiento||24,cierre:cfgP.cierre_venta,validez:cfValidezTxt(cfgP,evD)}));
+      }catch(e){console.warn("correo compra directa:",e);}
+      location.href=`?cf_buy=${token}`;
+      return;
+    }
 
     const cont = document.getElementById("cf-screen")||document.querySelector(".cf-box");
     if(cont) cont.innerHTML=`
@@ -11975,6 +11991,14 @@ VIEWS.cfConfig = async()=>{
         <input class="form-input" id="cfg-nombre-prod" value="${cfg.nombre_productora||""}" placeholder="THE PROJECT">
         <div style="font-size:11px;color:var(--ink-4);margin-top:4px">Aparece como título en la pantalla de bienvenida. Si se deja vacío, se usa el nombre de la productora.</div>
       </div>
+      <div style="margin:4px 0 14px">
+        <label class="form-label">Modo de compra</label>
+        <select class="form-input" id="cfg-modo-compra">
+          <option value="aprobacion"${cfg.compra_directa?"":" selected"}>Con aprobación: la productora revisa y aprueba a cada persona antes de que compre</option>
+          <option value="directa"${cfg.compra_directa?" selected":""}>Compra directa: se inscribe y compra al tiro, sin esperar aprobación</option>
+        </select>
+        <div style="font-size:11px;color:var(--ink-4);margin-top:4px">En compra directa, al inscribirse pasa de inmediato a la página de pago y le llega el correo con su link. Igual se revisan los RUT bloqueados y los duplicados.${(cfg.tipos_entrada||[]).length>1?` Se vende el primer tipo de entrada marcado: <strong>${escH((cfg.tipos_entrada||[])[0]||"")}</strong>.`:""}</div>
+      </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
         <div><label class="form-label">Cupos totales</label><input class="form-input" id="cfg-cupos" type="number" value="${cfg.cupos_total||100}"></div>
         <div><label class="form-label">Tope por persona</label><input class="form-input" id="cfg-tope" type="number" value="${cfg.tope_persona||2}" min="1" max="4"></div>
@@ -12066,6 +12090,7 @@ VIEWS.cfConfig = async()=>{
       horas_vencimiento:parseInt(document.getElementById("cfg-horas")?.value||24),
       cierre_venta:_cfecha?`${_cfecha}T${_chora||"23:59"}`:null,
       ticket_valido_hasta:_vh,
+      compra_directa:document.getElementById("cfg-modo-compra")?.value==="directa",
       activo:document.getElementById("cfg-activo")?.checked||false,
       nombre_productora:document.getElementById("cfg-nombre-prod")?.value||"",
       banco:document.getElementById("cfg-banco")?.value||"Banco Santander",
@@ -12099,7 +12124,7 @@ VIEWS.cfConfig = async()=>{
         }
       }
       if(faltantes.length){
-        const sql=`ALTER TABLE cf_config\n`+faltantes.map(c=>`  ADD COLUMN IF NOT EXISTS ${c} ${c==="registro_cerrado"?"BOOLEAN DEFAULT false":c==="cupos_display_inicio"?"INTEGER":/_at$/.test(c)?"TIMESTAMPTZ":/precios|tipos/.test(c)?"JSONB":"TEXT"}`).join(",\n")+";";
+        const sql=`ALTER TABLE cf_config\n`+faltantes.map(c=>`  ADD COLUMN IF NOT EXISTS ${c} ${c==="registro_cerrado"||c==="compra_directa"?"BOOLEAN DEFAULT false":c==="cupos_display_inicio"?"INTEGER":/_at$/.test(c)?"TIMESTAMPTZ":/precios|tipos/.test(c)?"JSONB":"TEXT"}`).join(",\n")+";";
         toast(`Guardado, pero falta${faltantes.length>1?"n":""} columna${faltantes.length>1?"s":""}: ${faltantes.join(", ")}`,"warn");
         alert(`Se guardó todo menos: ${faltantes.join(", ")}.\n\nPara que esos campos se guarden, corre esto en Supabase → SQL Editor:\n\n${sql}`);
       }else toast("Configuración guardada","ok");
