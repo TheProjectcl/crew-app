@@ -10071,7 +10071,7 @@ async function enviarPostulacionCF(eventoId, productora_id){
   if(!consent) return show("Debes aceptar el consentimiento de datos.");
 
   btn.disabled=true; btn.textContent="Enviando...";
-  const fail=m=>{btn.disabled=false;btn.textContent="Enviar postulación";return fail(m);};
+  const fail=m=>{btn.disabled=false;btn.textContent="Enviar postulación";return show(m);};
   try{
     // Verificar duplicados y blocklist
     const [existing, bloqueados, cfgArrP] = await Promise.all([
