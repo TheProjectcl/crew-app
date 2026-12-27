@@ -10071,6 +10071,7 @@ async function enviarPostulacionCF(eventoId, productora_id){
   if(!consent) return show("Debes aceptar el consentimiento de datos.");
 
   btn.disabled=true; btn.textContent="Enviando...";
+  const fail=m=>{btn.disabled=false;btn.textContent="Enviar postulación";return fail(m);};
   try{
     // Verificar duplicados y blocklist
     const [existing, bloqueados] = await Promise.all([
@@ -10078,12 +10079,12 @@ async function enviarPostulacionCF(eventoId, productora_id){
       sbGet("lista_bloqueo",`productora_id=eq.${productora_id}`)
     ]);
     const norm = s=>(s||"").toLowerCase().replace(/[.\-\s]/g,"");
-    if(existing.find(p=>normRUT(p.rut)===rut)) return show("Ya existe una postulación con este RUT para este evento.");
-    if(existing.find(p=>normIG(p.instagram)===ig)) return show("Ya existe una postulación con este Instagram para este evento.");
-    if(existing.find(p=>(p.email||"").toLowerCase()===email.toLowerCase())) return show("Ya existe una postulación con este email.");
+    if(existing.find(p=>normRUT(p.rut)===rut)) return fail("Ya existe una postulación con este RUT para este evento.");
+    if(existing.find(p=>normIG(p.instagram)===ig)) return fail("Ya existe una postulación con este Instagram para este evento.");
+    if(existing.find(p=>(p.email||"").toLowerCase()===email.toLowerCase())) return fail("Ya existe una postulación con este email.");
     const hoyB=new Date().toLocaleDateString("en-CA");
     const bloq = bloqueados.find(b=>(!b.vence||b.vence>=hoyB)&&rutClave(b.rut)===rutClave(rut));
-    if(bloq) return show("No es posible procesar tu postulación en este momento.");
+    if(bloq) return fail("No es posible procesar tu postulación en este momento.");
 
     const id = uid();
     await sbPost("cf_postulantes",[{
