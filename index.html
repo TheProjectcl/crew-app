@@ -7280,8 +7280,12 @@ async function openNuevoEvento(){
     <input class="form-input" id="ne-n" placeholder="BOILER ROOM">
     <div class="form-row">
       <div><label class="form-label">Fecha</label><input class="form-input" id="ne-d" type="date"></div>
-      <div><label class="form-label">Hora inicio</label><input class="form-input" id="ne-s" value="23:00"></div>
     </div>
+    <div class="form-row">
+      <div><label class="form-label">Hora de inicio</label>${horaSelHtml("ne-s","23:00")}</div>
+      <div><label class="form-label">Hora de término</label>${horaSelHtml("ne-e","06:00")}</div>
+    </div>
+    <div style="font-size:11px;color:var(--ink-4);margin-top:-4px">Si la hora de término es menor que la de inicio, se entiende que termina al día siguiente.</div>
     <div class="form-row">
       <div><label class="form-label">Venue</label><input class="form-input" id="ne-v" placeholder="Club Fauna"></div>
       <div><label class="form-label">Aforo máximo</label><input class="form-input" id="ne-cap" type="number" value="500"></div>
@@ -7328,8 +7332,22 @@ async function openNuevoEvento(){
     ).join("");
   },10);
 }
+// Selector de hora en formato 24 horas (hora 00–23 y minutos cada 5): imposible ingresar una hora inválida
+function horaSelHtml(id,valor){
+  const m=String(valor||"").match(/^(\d{1,2}):(\d{2})/);const h=m?m[1].padStart(2,"0"):"23",mi=m?m[2]:"00";
+  const hs=[...Array(24)].map((_,i)=>String(i).padStart(2,"0"));
+  const ms=[...Array(12)].map((_,i)=>String(i*5).padStart(2,"0"));if(!ms.includes(mi))ms.push(mi);ms.sort();
+  const sel="flex:1;min-width:0;margin:0";
+  return `<div style="display:flex;align-items:center;gap:6px">
+    <select class="form-input" id="${id}-h" style="${sel}">${hs.map(x=>`<option value="${x}"${x===h?" selected":""}>${x}</option>`).join("")}</select>
+    <span style="font-weight:700">:</span>
+    <select class="form-input" id="${id}-m" style="${sel}">${ms.map(x=>`<option value="${x}"${x===mi?" selected":""}>${x}</option>`).join("")}</select>
+    <span style="font-size:12px;color:var(--ink-4);white-space:nowrap">hrs</span></div>`;
+}
+function horaSelVal(id,def){const h=$(id+"-h")?.value,m=$(id+"-m")?.value;return h&&m?`${h}:${m}`:def;}
 async function saveNuevoEvento(){
   const name=($("ne-n")?.value||"").trim();if(!name){toast("Falta el nombre del evento","error");return;}
+  if(!$("ne-d")?.value){toast("Falta la fecha del evento","error");return;}
   if(!window._nevPuls?.length){toast("Agrega al menos una pulsera","error");return;}
   if(!window._neFlyer){toast("Falta el flyer cuadrado del evento (800 x 800)","error");const e=$("ne-fl-prev");if(e){e.style.borderColor="#dc2626";e.scrollIntoView({block:"center",behavior:"smooth"});}return;}
   // Los datos para transferir salen de los datos (bloqueados) de la productora
@@ -7343,7 +7361,7 @@ async function saveNuevoEvento(){
   // Ya no usamos "draft" — el operador no debe acordarse de "activar" eventos manualmente.
   const hoyStr=new Date().toLocaleDateString("en-CA");
   const statusInicial=(!fechaEv||fechaEv>=hoyStr)?"active":"closed";
-  const ev={id,name,date:fechaEv,start_time:$("ne-s")?.value||"23:00",end_time:"06:00",venue:$("ne-v")?.value||"",max_capacity:parseInt($("ne-cap")?.value)||500,status:statusInicial,pulseras:window._nevPuls.map(p=>({...p})),productora_id:prodId,datos_pago};
+  const ev={id,name,date:fechaEv,start_time:horaSelVal("ne-s","23:00"),end_time:horaSelVal("ne-e","06:00"),venue:$("ne-v")?.value||"",max_capacity:parseInt($("ne-cap")?.value)||500,status:statusInicial,pulseras:window._nevPuls.map(p=>({...p})),productora_id:prodId,datos_pago};
   // Cartelera: el evento queda publicado con su flyer (y banner si lo subió)
   const btnNe=$("ne-btn");if(btnNe){btnNe.disabled=true;btnNe.textContent="Subiendo flyer…";}
   try{
@@ -7371,8 +7389,8 @@ function openEditarEvento(evId){
       <div><label class="form-label">Aforo máximo</label><input class="form-input" id="ee-cap" type="number" value="${ev.max_capacity||500}"></div>
     </div>
     <div class="form-row">
-      <div><label class="form-label">Hora inicio (24h)</label><input class="form-input" id="ee-s" placeholder="22:00" maxlength="5" value="${ev.start_time||"23:00"}" oninput="this.value=this.value.replace(/[^0-9:]/g,'')"></div>
-      <div><label class="form-label">Hora término (24h)</label><input class="form-input" id="ee-e" placeholder="05:00" maxlength="5" value="${ev.end_time||"06:00"}" oninput="this.value=this.value.replace(/[^0-9:]/g,'')"></div>
+      <div><label class="form-label">Hora de inicio</label>${horaSelHtml("ee-s",ev.start_time||"23:00")}</div>
+      <div><label class="form-label">Hora de término</label>${horaSelHtml("ee-e",ev.end_time||"06:00")}</div>
     </div>
     <label class="form-label">Lugar (venue)</label>
     <input class="form-input" id="ee-v" value="${(ev.venue||"").replace(/"/g,'&quot;')}" placeholder="Club Fauna">
@@ -7422,8 +7440,8 @@ async function saveEditarEvento(evId){
   const name=($("ee-n")?.value||"").trim();if(!name){toast("El nombre no puede quedar vacío","error");return;}
   ev.name=name;
   ev.date=$("ee-d")?.value||ev.date;
-  ev.start_time=$("ee-s")?.value||ev.start_time;
-  ev.end_time=$("ee-e")?.value||ev.end_time;
+  ev.start_time=horaSelVal("ee-s",ev.start_time);
+  ev.end_time=horaSelVal("ee-e",ev.end_time);
   ev.venue=($("ee-v")?.value||"").trim();
   ev.max_capacity=parseInt($("ee-cap")?.value)||ev.max_capacity;
   ev.status=$("ee-status")?.value||ev.status;
