@@ -7333,18 +7333,18 @@ async function openNuevoEvento(){
   },10);
 }
 // Selector de hora en formato 24 horas (hora 00–23 y minutos cada 5): imposible ingresar una hora inválida
-function horaSelHtml(id,valor){
-  const m=String(valor||"").match(/^(\d{1,2}):(\d{2})/);const h=m?m[1].padStart(2,"0"):"23",mi=m?m[2]:"00";
+function horaSelHtml(id,valor,opcional=false){
+  const m=String(valor||"").match(/^(\d{1,2}):(\d{2})/);const h=m?m[1].padStart(2,"0"):(opcional?"":"23"),mi=m?m[2]:"00";
   const hs=[...Array(24)].map((_,i)=>String(i).padStart(2,"0"));
   const ms=[...Array(12)].map((_,i)=>String(i*5).padStart(2,"0"));if(!ms.includes(mi))ms.push(mi);ms.sort();
   const sel="flex:1;min-width:0;margin:0";
   return `<div style="display:flex;align-items:center;gap:6px">
-    <select class="form-input" id="${id}-h" style="${sel}">${hs.map(x=>`<option value="${x}"${x===h?" selected":""}>${x}</option>`).join("")}</select>
+    <select class="form-input" id="${id}-h" style="${sel}">${opcional?`<option value=""${h===""?" selected":""}>Sin hora</option>`:""}${hs.map(x=>`<option value="${x}"${x===h?" selected":""}>${x}</option>`).join("")}</select>
     <span style="font-weight:700">:</span>
     <select class="form-input" id="${id}-m" style="${sel}">${ms.map(x=>`<option value="${x}"${x===mi?" selected":""}>${x}</option>`).join("")}</select>
     <span style="font-size:12px;color:var(--ink-4);white-space:nowrap">hrs</span></div>`;
 }
-function horaSelVal(id,def){const h=$(id+"-h")?.value,m=$(id+"-m")?.value;return h&&m?`${h}:${m}`:def;}
+function horaSelVal(id,def){const h=document.getElementById(id+"-h")?.value,m=document.getElementById(id+"-m")?.value||"00";return h?`${h}:${m}`:def;}
 async function saveNuevoEvento(){
   const name=($("ne-n")?.value||"").trim();if(!name){toast("Falta el nombre del evento","error");return;}
   if(!$("ne-d")?.value){toast("Falta la fecha del evento","error");return;}
@@ -11978,8 +11978,8 @@ VIEWS.cfConfig = async()=>{
         <div><label class="form-label">Cupos totales</label><input class="form-input" id="cfg-cupos" type="number" value="${cfg.cupos_total||100}"></div>
         <div><label class="form-label">Tope por persona</label><input class="form-input" id="cfg-tope" type="number" value="${cfg.tope_persona||2}" min="1" max="4"></div>
         <div><label class="form-label">Plazo para pagar</label><select class="form-input" id="cfg-horas">${[24,48,72,96,120,144,168].map(h=>{const d=h/24;const label=h===24?"24 horas (1 día)":h===168?"7 días (máximo)":h<48?`${h} horas`:d===Math.floor(d)?`${d} días (${h} horas)`:`${h} horas`;return`<option value="${h}"${(cfg.horas_vencimiento||24)===h?" selected":""}>${label}</option>`;}).join("")}</select><div style="font-size:11px;color:var(--ink-4);margin-top:4px">Tiempo que tiene la postulante para completar el pago desde que se aprueba.</div></div>
-        <div><label class="form-label">Cierre de venta</label><div style="display:flex;gap:8px"><input class="form-input" id="cfg-cierre-fecha" type="date" value="${cfg.cierre_venta?cfg.cierre_venta.slice(0,10):""}" style="flex:1;min-width:0"><input class="form-input" id="cfg-cierre-hora" inputmode="numeric" placeholder="16:00" maxlength="5" value="${cfg.cierre_venta?cfg.cierre_venta.slice(11,16):""}" style="width:86px;flex:none"></div><div style="font-size:11px;color:var(--ink-4);margin-top:4px">Hora en formato 24 horas (ej: 16:00). Sin hora, cierra a las 23:59.</div></div>
-        <div><label class="form-label">Ticket válido hasta</label><input class="form-input" id="cfg-valido-hasta" inputmode="numeric" placeholder="01:30" maxlength="5" value="${cfg.ticket_valido_hasta||""}"><div style="font-size:11px;color:var(--ink-4);margin-top:4px">Formato 24 horas (ej: 01:30). Pasada la medianoche cuenta para el día siguiente del evento.</div></div>
+        <div><label class="form-label">Cierre de venta</label><div style="display:flex;gap:8px"><input class="form-input" id="cfg-cierre-fecha" type="date" value="${cfg.cierre_venta?cfg.cierre_venta.slice(0,10):""}" style="flex:1;min-width:0"><div style="flex:none;width:210px">${horaSelHtml("cfg-cierre-hora",cfg.cierre_venta?cfg.cierre_venta.slice(11,16):"",true)}</div></div><div style="font-size:11px;color:var(--ink-4);margin-top:4px">Hora en formato 24 horas (ej: 16:00). Sin hora, cierra a las 23:59.</div></div>
+        <div><label class="form-label">Ticket válido hasta</label>${horaSelHtml("cfg-valido-hasta",cfg.ticket_valido_hasta||"",true)}<div style="font-size:11px;color:var(--ink-4);margin-top:4px">Formato 24 horas (ej: 01:30). Pasada la medianoche cuenta para el día siguiente del evento.</div></div>
         <div>
           <label class="form-label">Cupos visibles al comprador</label>
           <input class="form-input" id="cfg-cupos-display" type="number" value="${cfg.cupos_display_inicio||15}" min="3" max="999">
@@ -12053,10 +12053,10 @@ VIEWS.cfConfig = async()=>{
 
   window.guardarCfgCF=async(evId,pId)=>{
     const hora24=v=>{v=String(v||"").trim();if(!v)return null;const m=/^(\d{1,2}):(\d{2})$/.exec(v);if(!m)return undefined;const h=+m[1],mi=+m[2];if(h>23||mi>59)return undefined;return String(h).padStart(2,"0")+":"+m[2];};
-    const _vh=hora24(document.getElementById("cfg-valido-hasta")?.value);
+    const _vh=hora24(horaSelVal("cfg-valido-hasta",""));
     if(_vh===undefined)return toast('Hora de "Ticket válido hasta" inválida: usa formato 24 horas, ej: 01:30',"error");
     const _cfecha=document.getElementById("cfg-cierre-fecha")?.value||"";
-    const _chora=hora24(document.getElementById("cfg-cierre-hora")?.value);
+    const _chora=hora24(horaSelVal("cfg-cierre-hora",""));
     if(_chora===undefined)return toast("Hora de cierre de venta inválida: usa formato 24 horas, ej: 16:00","error");
     const cfg={
       evento_id:evId, productora_id:pId||null,
@@ -13090,7 +13090,7 @@ function bdayFormBeneficio(id, prodId, cb){
           <label class="form-label">⏰ Ingreso válido hasta</label>
           <div style="display:flex;gap:6px">
             <input class="form-input" id="bb-fval" type="date" value="${b?.fecha_validez||""}" style="flex:3" title="Fecha (vacío = día del evento)">
-            <input class="form-input" id="bb-hval" type="text" autocomplete="off" inputmode="numeric" placeholder="23:30" maxlength="5" style="flex:2;letter-spacing:2px" value="${b?.hora_validez||"23:30"}" oninput="let v=this.value.replace(/[^0-9]/g,'');if(v.length>2)v=v.slice(0,2)+':'+v.slice(2);this.value=v">
+            <div style="flex:2;min-width:0">${horaSelHtml("bb-hval",b?.hora_validez||"23:30")}</div>
           </div>
           <div style="font-size:11px;color:var(--ink-4);margin-top:4px">Fecha y hora (24h). Si dejas la fecha vacía, se usa el día del evento.</div>
         </div>
@@ -13098,7 +13098,7 @@ function bdayFormBeneficio(id, prodId, cb){
           <label class="form-label">🔒 Cierre de inscripciones</label>
           <div style="display:flex;gap:6px">
             <input class="form-input" id="bb-fcie" type="date" value="${b?.fecha_cierre||""}" style="flex:3" title="Fecha (vacío = día del evento)">
-            <input class="form-input" id="bb-hcie" type="text" autocomplete="off" inputmode="numeric" placeholder="16:00" maxlength="5" style="flex:2;letter-spacing:2px" value="${b?.hora_cierre||"16:00"}" oninput="let v=this.value.replace(/[^0-9]/g,'');if(v.length>2)v=v.slice(0,2)+':'+v.slice(2);this.value=v">
+            <div style="flex:2;min-width:0">${horaSelHtml("bb-hcie",b?.hora_cierre||"16:00")}</div>
           </div>
           <div style="font-size:11px;color:var(--ink-4);margin-top:4px">Después de esta fecha y hora nadie más se puede inscribir.</div>
         </div>
@@ -13128,8 +13128,8 @@ window.bdayGuardarBeneficio=async(id,prodId)=>{
     covers_adicionales:parseInt($("bb-covad")?.value)||0,
     precio_invitado_h:parseInt($("bb-prh")?.value)||0,
     precio_invitado_m:parseInt($("bb-prm")?.value)||0,
-    hora_validez:$("bb-hval")?.value||"23:30",
-    hora_cierre:$("bb-hcie")?.value||"16:00",
+    hora_validez:horaSelVal("bb-hval","23:30"),
+    hora_cierre:horaSelVal("bb-hcie","16:00"),
     fecha_validez:$("bb-fval")?.value||null,
     fecha_cierre:$("bb-fcie")?.value||null,
     premio_min_invitados:parseInt($("bb-pmin")?.value)||null,
