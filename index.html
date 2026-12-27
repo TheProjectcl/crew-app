@@ -9848,6 +9848,18 @@ function cfValidezTxt(cfg,ev){
   return ap?`Desde las ${ap} hasta las ${h} horas`:`Hasta las ${h} horas`;
 }
 
+// Aviso destacado del horario tope de la entrada Close Friends (para que quede claro antes de postular y de pagar)
+function cfHorarioHtml(cfg,ev,conCheck=false){
+  const h=cfg?.ticket_valido_hasta?String(cfg.ticket_valido_hasta).slice(0,5):"";
+  if(!h)return "";
+  const ap=ev?.start_time?String(ev.start_time).slice(0,5):"";
+  return `<div style="background:#1f1a0b;border:1px solid #F59E0B;border-radius:10px;padding:12px 14px;margin:12px 0;text-align:left">
+    <div style="font-size:11px;font-weight:700;color:#FCD34D;letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px">Horario de tu entrada</div>
+    <div style="font-size:15px;color:#fff;font-weight:700;line-height:1.35">Válida ${ap?`desde las ${ap} `:""}hasta las ${h} horas</div>
+    <div style="font-size:12px;color:#FDE68A;margin-top:4px;line-height:1.45">Debes ingresar al evento antes de las ${h} horas. Después de esa hora esta entrada no es válida.</div>
+    ${conCheck?`<label style="display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-size:13px;color:#fff;cursor:pointer;text-transform:none;letter-spacing:0;font-weight:600"><input type="checkbox" id="cf-acepta-hora" style="width:18px;height:18px;margin:1px 0 0;flex-shrink:0;accent-color:#F59E0B"><span>Entiendo que mi entrada es válida solo hasta las ${h} horas.</span></label>`:""}
+  </div>`;
+}
 // ¿Ya pasó la hora de cierre de venta? Se interpreta como hora local (tal como se escribió), ignorando cualquier zona horaria que agregue la base
 function cfVentaCerrada(cfg){
   if(!cfg||!cfg.cierre_venta)return false;
@@ -9992,6 +10004,7 @@ function mostrarRegistroCF(eventoId){
             <div class="ev-date">${evDate}${ev.venue?" · "+ev.venue:""}</div>
           </div>
           <div class="cf-subtitle">Postula para acceder a precio especial. Solo mujeres mayores de 18 años.</div>
+          ${cfHorarioHtml(cfg,ev)}
           <div id="cf-form-err" class="cf-err" style="display:none"></div>
           <label>Nombre *</label>
           <input id="cf-nombre" type="text" placeholder="Tu nombre">
@@ -10220,6 +10233,7 @@ function mostrarCompraCF(token){
             <div class="monto" id="cf-total">$${precio.toLocaleString("es-CL")}</div>
             <div class="label" id="cf-total-label">Total a transferir</div>
           </div>
+          ${cfHorarioHtml(cfg,ev,true)}
           <div id="cf-compra-err" class="cf-err" style="display:none"></div>
           <button class="cf-btn" onclick="confirmarOrdenCF('${token}','${post.id}','${post.evento_id}','${post.productora_id}',${precio},${tope},'${tipoAsignado}')">Confirmar y ver datos de pago</button>
         </div>`;
@@ -10325,6 +10339,8 @@ async function confirmarOrdenCF(token, postId, eventoId, productora_id, precio, 
   const cant = parseInt(document.getElementById("cf-cantidad")?.value||1);
   err.style.display="none";
   const show = msg=>{ err.textContent=msg; err.style.display="block"; };
+  const chkHora=document.getElementById("cf-acepta-hora");
+  if(chkHora&&!chkHora.checked){show("Confirma que entiendes el horario tope de tu entrada.");chkHora.closest("label")?.scrollIntoView({block:"center",behavior:"smooth"});return;}
 
   // Validar datos amiga si aplica
   let amiga2 = null;
