@@ -17967,8 +17967,25 @@ async function mostrarCartelera(){
   if(dest.length)cartHero(dest);
   cartTicket(evs[0]);
   cartFx();
-  if(location.hash)setTimeout(()=>{try{document.querySelector(location.hash)?.scrollIntoView({block:"start"});}catch(e){}},60);
+  if(location.hash)setTimeout(()=>cartIrA(location.hash,false),120);
 }
+// Ir a una sección de la página (Eventos, Contacto): baja con suavidad, la deja visible y en Contacto pone el cursor en el primer campo
+function cartIrA(hash,suave=true){
+  let el=null;try{el=document.querySelector(hash);}catch(e){}
+  if(!el)return false;
+  el.querySelectorAll(".gx-rv").forEach(x=>x.classList.add("gx-in"));if(el.classList.contains("gx-rv"))el.classList.add("gx-in");
+  const top=el.getBoundingClientRect().top+scrollY-80;
+  scrollTo({top:Math.max(0,top),behavior:suave?"smooth":"auto"});
+  if(hash==="#contacto"){const f=el.querySelector("input,textarea");if(f)setTimeout(()=>{try{f.focus({preventScroll:true});}catch(e){f.focus();}},suave?600:50);}
+  return true;
+}
+document.addEventListener("click",e=>{
+  if(!document.getElementById("c-main"))return;
+  const a=e.target.closest&&e.target.closest('a[href^="/#"],a[href^="#"]');if(!a)return;
+  const hash="#"+a.getAttribute("href").split("#")[1];if(hash.length<2)return;
+  if(location.pathname!=="/"||location.search)return; // en otra página: va a la portada y ahí baja sola
+  if(cartIrA(hash)){e.preventDefault();history.replaceState(null,"",hash);}
+});
 // Fecha y hora de inicio del evento (hora local), o null si aún no tiene fecha
 function cartCuando(e){
   if(!e||!e.fecha||!/^\d{4}-\d{2}-\d{2}/.test(e.fecha))return null;
