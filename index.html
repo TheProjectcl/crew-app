@@ -13407,10 +13407,12 @@ VIEWS["bday-cumpleaneros"] = async()=>{
         </select>
         <input id="bday-busq" class="form-input" style="max-width:220px;margin:0;font-size:12px;padding:5px 10px" placeholder="🔍 Nombre, email...">
       </div>
+      <div id="bday-link-post"></div>
       <div id="bday-grid" style="display:grid;gap:12px"></div>`;
     // Vincular sin re-renderizar controles
     const selEv=$("bday-ev-sel");
-    if(selEv){selEv.value=fv;selEv.addEventListener("change",e=>{window._bdayEvFiltro=e.target.value;renderCumpleTabla();});}
+    if(selEv){selEv.value=fv;selEv.addEventListener("change",e=>{window._bdayEvFiltro=e.target.value;bdayLinkPostPintar();renderCumpleTabla();});}
+    bdayLinkPostPintar();
     const busqInp=$("bday-busq");
     if(busqInp){busqInp.value=bdayBusq;busqInp.addEventListener("input",e=>{bdayBusq=e.target.value;renderCumpleTabla();});}
     renderCumpleTabla();
@@ -13421,6 +13423,22 @@ VIEWS["bday-cumpleaneros"] = async()=>{
   window._renderCumpleFull=renderCumple;
 
   window.bdayNuevoCumple=()=>bdayFormCumple(null,prodId,evs);
+  // Link público para postular a cumpleaños (para copiar o acortar)
+  function bdayLinkPostPintar(){
+    const box=$("bday-link-post");if(!box)return;
+    const fv=window._bdayEvFiltro||"todos";
+    const lista=EV_DENTRO?evs.filter(e=>e.id===EV_DENTRO):fv!=="todos"?evs.filter(e=>e.id===fv):evs.filter(e=>!esEventoPasado(e));
+    if(!lista.length){box.innerHTML="";return;}
+    box.innerHTML=`<div class="card" style="padding:14px 16px;margin-bottom:16px">
+      <div style="font-weight:700;font-size:14px;margin-bottom:2px">Link para postular a cumpleaños</div>
+      <div style="font-size:12px;color:var(--ink-4);margin-bottom:10px">Compártelo o acórtalo. Quien postule por aquí queda en Postulaciones pendientes para que lo apruebes.</div>
+      ${lista.map(e=>{const u=`${CF_APP_URL}/?cumple=${e.id}`;return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+        ${lista.length>1?`<div style="font-size:12px;font-weight:600;min-width:180px">${e.name}</div>`:""}
+        <input class="form-input" readonly value="${u}" onclick="this.select()" style="flex:1;min-width:220px;margin:0;font-size:12px;padding:6px 10px;font-family:monospace">
+        <button class="btn" style="font-size:12px" onclick="navigator.clipboard.writeText('${u}').then(()=>toast('Link copiado','ok'))">Copiar link</button>
+      </div>`;}).join("")}
+    </div>`;
+  }
   // Menú del botón Link: copiar / enviar link / enviar aviso de cierre (siempre con vista previa)
   window.bdayMenuLink=(cid)=>{
     const c=(D.bday_cumpleaneros||[]).find(x=>x.id===cid);if(!c)return;
