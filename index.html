@@ -1284,21 +1284,21 @@ const glMail={
   },
 
   // ── 5) Recordatorio últimas horas para pagar
-  recordatorio({nombre,evento,link,horasRestantes,cierreTxt,sinOrden}){
-    const urgente=(horasRestantes<=3)||!!cierreTxt;
-    const color=urgente?"#DC2626":"#D97706";
-    const badge=cierreTxt?"🔥 Cierre de venta":urgente?"🔥 ¡Últimos cupos!":"⚡ Asegura tu cupo ahora";
-    const accion=sinOrden?"compra tu entrada":"completa tu pago";
-    const msg=cierreTxt
-      ? `La venta Close Friends de <strong style="color:#0B0B0C">${glEsc(evento)}</strong> se cierra <strong style="color:#DC2626">${glEsc(cierreTxt)}</strong>. ${sinOrden?"Tu postulación está aprobada pero aún no compras tu entrada":"Tu cupo está reservado pero aún no está pagado"} — ${accion} antes del cierre o tu cupo será liberado para otra persona.`
-      : urgente
-      ? `Tu cupo en <strong style="color:#0B0B0C">${glEsc(evento)}</strong> está a punto de liberarse para otra persona. Solo tienes <strong>${horasRestantes} hora${horasRestantes===1?"":"s"}</strong> — completa tu pago ahora o perdemos tu lugar.`
-      : `Quedan los <strong>últimos cupos</strong> para <strong style="color:#0B0B0C">${glEsc(evento)}</strong>. Completa tu pago para asegurarlo — recuerda que si no lo haces, tu cupo será liberado para otra persona.`;
-    const cierreBox=cierreTxt?`<p style="margin:14px 0 0;font-size:14px;color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:12px 14px;line-height:1.5;text-align:center"><strong>⏰ Cierre: ${glEsc(cierreTxt)}</strong><br>Después de esa hora no se podrán comprar entradas Close Friends.</p>`:"";
+  recordatorio({nombre,evento,link,horasRestantes,cierreTxt,sinOrden,validez}){
+    // Dos correos distintos: aprobada que no ha comprado / reservó y no pagó (carrito abandonado)
+    const urgente=!!cierreTxt||(!sinOrden&&horasRestantes<=3);
+    const color=urgente?"#DC2626":(sinOrden?"#DB2777":"#D97706");
+    const badge=sinOrden?"Tu entrada te espera":"Compra a medio camino";
+    const ev=`<strong style="color:#0B0B0C">${glEsc(evento)}</strong>`;
+    const msg=sinOrden
+      ? `Fuiste aprobada para Close Friends de ${ev}, pero todavía no compras tu entrada. Tu precio especial sigue disponible: entra a tu link personal y la compras en un par de minutos.`
+      : `Dejaste tu compra de Close Friends para ${ev} a medio camino. Tu reserva sigue guardada${horasRestantes?` por <strong>${horasRestantes} hora${horasRestantes===1?"":"s"}</strong> más`:""}: si no completas el pago, se libera para otra persona.`;
+    const cierreBox=cierreTxt?`<p style="font-family:Inter,Arial,Helvetica,sans-serif;margin:14px 0 0;font-size:14px;color:#991B1B;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:12px 14px;line-height:1.5;text-align:center"><strong>La venta cierra ${glEsc(cierreTxt)}</strong><br>Después de esa hora no se podrán comprar entradas Close Friends.</p>`:"";
+    const validezBox=validez?`<p style="font-family:Inter,Arial,Helvetica,sans-serif;margin:12px 0 0;font-size:13px;color:#555;line-height:1.5;text-align:center">Horario de la entrada: <strong>${glEsc(validez)}</strong></p>`:"";
     return glMail.shell(color,
       glMail.row(glMail.badge(badge,"warn"),"36px 48px 0")+
-      glMail.row(glMail.h1(`¡Hola ${glEsc(nombre)}! &#9203;`)+glMail.p(msg)+cierreBox,"20px 48px 0")+
-      glMail.row(glMail.button(link,sinOrden?"COMPRAR MI ENTRADA":"COMPLETAR MI PAGO")+glMail.small("&#128274;&nbsp; Este link es personal e intransferible."),"28px 48px 0")+
+      glMail.row(glMail.h1(`Hola ${glEsc(nombre)}`)+glMail.p(msg)+cierreBox+validezBox,"20px 48px 0")+
+      glMail.row(glMail.button(link,sinOrden?"COMPRAR MI ENTRADA":"COMPLETAR MI PAGO")+glMail.small("Este link es personal e intransferible."),"28px 48px 0")+
       glMail.row(glMail.fallback(link),"28px 48px 40px"));
   }
 };
@@ -11387,7 +11387,7 @@ VIEWS.cfPostulantes = async()=>{
       <div style="text-align:right;min-width:200px">
         <div style="font-size:11px;color:#888;margin-bottom:6px">${cerrado?"🔒 Inscripciones <strong style='color:#991B1B'>cerradas</strong>":agotado?"🔒 Cupos <strong style='color:#991B1B'>agotados</strong> (registro bloqueado)":"🟢 Inscripciones <strong style='color:#15803d'>abiertas</strong>"}</div>
         <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
-          <button class="btn" style="font-weight:600;background:#FEF3C7;color:#92400E;border-color:#FCD34D" onclick="cfReenviarRecordatorio('${evId}')" title="Correo a quienes tienen pago pendiente">⏰ Aviso de cierre (${cuposReserv} sin pagar)</button>
+          <button class="btn" style="font-weight:600;background:#FEF3C7;color:#92400E;border-color:#FCD34D" onclick="cfReenviarRecordatorio('${evId}')" title="Correo a quienes reservaron y no pagaron, y a las aprobadas que no han comprado">Recordar compra</button>
           <button class="btn" style="font-weight:700;${cerrado?"background:#dcfce7;color:#166534;border-color:#bbf7d0":"background:#FEE2E2;color:#991B1B;border-color:#FCA5A5"}" onclick="cfToggleRegistro('${evId}',${cerrado?"false":"true"})">${cerrado?"🔓 Abrir inscripciones":"🔒 Cerrar inscripciones"}</button>
         </div>
         <div style="font-size:11px;color:#aaa;margin-top:6px">Las ya aprobadas pueden seguir comprando.</div>
@@ -11837,7 +11837,7 @@ VIEWS.cfPlanilla = async()=>{
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <input class="form-input cf-buscar" placeholder="Buscar..." style="width:180px;font-size:12px" autocomplete="off">
           <button class="btn" style="font-size:12px" onclick="cfExportarCSV()">⬇ Descargar Excel</button>
-          <button class="btn" style="font-size:12px;background:#FEF3C7;color:#92400E;border-color:#FCD34D" onclick="cfReenviarRecordatorio()">⏰ Aviso de cierre / recordatorio pagos</button>
+          <button class="btn" style="font-size:12px;background:#FEF3C7;color:#92400E;border-color:#FCD34D" onclick="cfReenviarRecordatorio()">Recordar compra</button>
         </div>
       </div>
       <div id="cf-tabla-planilla" style="overflow-x:auto">${renderTablaPlanilla(ord0,pos0,"")}</div>
@@ -11884,11 +11884,12 @@ window.cfReenviarRecordatorio=(evIdArg)=>{
     const ahora=new Date();
     // Grupo 1: con orden pendiente de pago. Grupo 2: aprobadas que nunca iniciaron la compra.
     const pendientes=_ords.filter(o=>o.estado==="pendiente").map(ord=>({ord,post:_posts.find(p=>p.id===ord.postulante_id)})).filter(x=>x.post?.email);
-    // SOLO quienes entraron a comprar y no han pagado (orden pendiente). Las aprobadas sin orden NO se incluyen.
-    const sinOrden=[];
-    const todos=pendientes;
-    if(!pendientes.length){toast("No hay personas con pago pendiente","warn");return;}
-    const evId=pendientes[0].post.evento_id;
+    // Aprobadas que nunca compraron: sin orden pendiente, pagada ni conciliada (las que dejaron vencer su orden cuentan aquí)
+    const activa=new Set(_ords.filter(o=>["pendiente","pagado","conciliado"].includes(o.estado)).map(o=>o.postulante_id));
+    const sinOrden=_posts.filter(p=>p.estado==="aprobado"&&p.email&&(p.buy_token||p.token)&&!activa.has(p.id)).map(post=>({ord:null,post}));
+    const todos=[...pendientes,...sinOrden];
+    if(!todos.length){toast("No hay personas con pago pendiente ni aprobadas sin comprar","warn");return;}
+    const evId=todos[0].post.evento_id;
     const ev=D.eventos?.find(e=>e.id===evId); const evNom=ev?.name||"el evento";
     const cfg=getCFConfig(evId);
     // Cierre sugerido: el configurado en Config CF, o hoy a las 12:00
@@ -11896,37 +11897,52 @@ window.cfReenviarRecordatorio=(evIdArg)=>{
     const fila=({ord,post})=>{
       let venceLabel="";
       if(ord){if(ord.vence_at){const h=Math.max(1,Math.round((new Date(ord.vence_at)-ahora)/36e5));venceLabel=`orden ${ord.codigo||""} · vence en ${h}h`;}else venceLabel=`orden ${ord.codigo||""}`;}
-      return `<label class="${ord?"rcrd-row-pend":"rcrd-row-sin"}" style="display:${ord?"flex":"none"};align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid var(--line);margin-bottom:6px;background:var(--surface)">
-        <input type="checkbox" class="rcrd-chk" value="${ord?ord.id:""}" data-post="${post.id}" data-sinorden="${ord?"0":"1"}" ${ord?"checked":""} style="width:16px;height:16px;cursor:pointer;accent-color:#534AB7">
+      return `<label class="${ord?"rcrd-row-pend":"rcrd-row-sin"}" style="display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:8px;cursor:pointer;border:1px solid var(--line);margin-bottom:6px;background:var(--surface)">
+        <input type="checkbox" class="rcrd-chk" value="${ord?ord.id:""}" data-post="${post.id}" data-sinorden="${ord?"0":"1"}" checked style="width:16px;height:16px;cursor:pointer;accent-color:#534AB7">
         <div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:600">${post.nombre} ${post.apellido||""}</div><div style="font-size:11px;color:var(--ink-4)">${post.email}${venceLabel?" · "+venceLabel:""}</div></div>
         ${ord?`<span style="font-size:11px;background:#FEF3C7;color:#92400E;padding:2px 8px;border-radius:5px;white-space:nowrap">⏰ Pago pendiente</span>`:`<span style="font-size:11px;background:#FCE7F3;color:#9D174D;padding:2px 8px;border-radius:5px;white-space:nowrap">🌸 Aprobada sin comprar</span>`}
       </label>`;};
     window._cfRcrdEvNom=evNom;window._cfRcrdEvId=evId;window._cfRcrdOrds=_ords;window._cfRcrdPosts=_posts;
-    openModal("⏰ Aviso de cierre de venta — Close Friends",`
+    try{window._cfRcrdValidez=cfValidezTxt(cfg,ev)||"";}catch(e){window._cfRcrdValidez="";}
+    openModal("Recordar compra — Close Friends",`
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:10px;padding:10px 12px">
         <div style="flex:1;min-width:200px"><label class="form-label" style="margin-top:0">La venta se cierra el</label><input class="form-input" id="rcrd-cierre" type="datetime-local" value="${def}" style="margin:0"></div>
         <div style="font-size:12px;color:#991B1B;max-width:260px">Este dato va en el correo: <em>"La venta se cierra <strong id="rcrd-cierre-txt"></strong>"</em></div>
       </div>
-      <div style="margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-        <div style="font-size:13px;color:var(--ink-3)"><strong>${pendientes.length}</strong> con pago pendiente · <strong>${evNom}</strong></div>
-        <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--accent-ink)"><input type="checkbox" id="rcrd-todos" checked onchange="document.querySelectorAll('.rcrd-row-pend .rcrd-chk').forEach(c=>c.checked=this.checked)"> Seleccionar todas las pendientes</label>
+      <div style="font-size:13px;font-weight:700;margin-bottom:6px">¿A quiénes le mandas el correo?</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:12px">
+        <label style="display:flex;gap:10px;align-items:flex-start;border:1px solid #FCD34D;background:#FFFBEB;border-radius:10px;padding:10px 12px;cursor:pointer">
+          <input type="checkbox" id="rcrd-g-pend" ${pendientes.length?"checked":"disabled"} style="width:18px;height:18px;margin-top:2px;accent-color:#D97706">
+          <div><div style="font-weight:700;font-size:13px">Dejaron la compra a medio camino (${pendientes.length})</div><div style="font-size:11px;color:#92400E">Entraron a comprar, reservaron y no han pagado.</div></div></label>
+        <label style="display:flex;gap:10px;align-items:flex-start;border:1px solid #FBCFE8;background:#FDF2F8;border-radius:10px;padding:10px 12px;cursor:pointer">
+          <input type="checkbox" id="rcrd-g-sin" ${sinOrden.length?"checked":"disabled"} style="width:18px;height:18px;margin-top:2px;accent-color:#DB2777">
+          <div><div style="font-weight:700;font-size:13px">Aprobadas que no han comprado (${sinOrden.length})</div><div style="font-size:11px;color:#9D174D">Tienen su link pero nunca compraron (o dejaron vencer su reserva).</div></div></label>
       </div>
-      <div style="font-size:11px;color:#888;margin-bottom:8px">Solo se incluye a quienes entraron a comprar y aún no pagan. Las aprobadas que nunca iniciaron la compra no reciben este aviso.</div>
+      <div style="margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div style="font-size:13px;color:var(--ink-3)"><strong>${evNom}</strong></div>
+        <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--accent-ink)"><input type="checkbox" id="rcrd-todos" checked onchange="document.querySelectorAll('.rcrd-chk').forEach(c=>{if(c.closest('label').style.display!=='none')c.checked=this.checked})"> Seleccionar todas</label>
+      </div>
+      <div style="font-size:11px;color:#888;margin-bottom:8px">Cada grupo recibe un correo distinto: a las que reservaron se les pide completar el pago; a las aprobadas sin comprar, que compren su entrada. Quienes ya pagaron no reciben nada.</div>
       <div style="max-height:220px;overflow-y:auto;padding-right:4px">${todos.map(fila).join("")}</div>
       <details style="margin-top:10px"><summary style="font-size:12px;color:var(--accent-ink);cursor:pointer;font-weight:600">👁 Ver vista previa del correo</summary>
         <iframe id="rcrd-prev" style="width:100%;height:380px;border:1px solid var(--line);border-radius:10px;background:#f4f4f6;margin-top:8px"></iframe></details>
       <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
         <button class="btn" onclick="closeModal()">Cancelar</button>
-        <button class="btn btn-primary" id="rcrd-send-btn" onclick="cfEnviarRecordatorioSeleccion(window._cfRcrdEvNom)">📧 Enviar aviso a <span id="rcrd-count">${pendientes.length}</span></button>
+        <button class="btn btn-primary" id="rcrd-send-btn" onclick="cfEnviarRecordatorioSeleccion(window._cfRcrdEvNom)">Enviar correo a <span id="rcrd-count">${todos.length}</span></button>
       </div>`);
-    const muestra=pendientes[0];
+    const muestra=pendientes[0]||sinOrden[0];
     const actualizar=()=>{
+      // Mostrar u ocultar cada grupo según los cuadros de arriba
+      const gp=$("rcrd-g-pend")?.checked,gs=$("rcrd-g-sin")?.checked;
+      document.querySelectorAll(".rcrd-row-pend").forEach(r=>{const on=!!gp;if(r.style.display==="none"&&on)r.querySelector(".rcrd-chk").checked=true;r.style.display=on?"flex":"none";if(!on)r.querySelector(".rcrd-chk").checked=false;});
+      document.querySelectorAll(".rcrd-row-sin").forEach(r=>{const on=!!gs;if(r.style.display==="none"&&on)r.querySelector(".rcrd-chk").checked=true;r.style.display=on?"flex":"none";if(!on)r.querySelector(".rcrd-chk").checked=false;});
       const v=$("rcrd-cierre")?.value||"";const txt=cfFmtCierre(v);
       const t=$("rcrd-cierre-txt");if(t)t.textContent=txt||"(sin fecha)";
-      const f=$("rcrd-prev");if(f)f.srcdoc=glMail.recordatorio({nombre:muestra.post.nombre,evento:evNom,link:`${CF_APP_URL}?cf_buy=${muestra.post.buy_token||muestra.post.token||""}`,horasRestantes:6,cierreTxt:txt,sinOrden:!muestra.ord});
+      const sel=document.querySelector(".rcrd-chk:checked");const m=sel?{post:_posts.find(p=>p.id===sel.dataset.post)||muestra.post,ord:sel.value?{}:null}:muestra;
+      const f=$("rcrd-prev");if(f)f.srcdoc=glMail.recordatorio({nombre:m.post.nombre,evento:evNom,link:`${CF_APP_URL}?cf_buy=${m.post.buy_token||m.post.token||""}`,horasRestantes:6,cierreTxt:txt,sinOrden:!m.ord,validez:window._cfRcrdValidez||""});
       const c=$("rcrd-count");if(c)c.textContent=document.querySelectorAll(".rcrd-chk:checked").length;
     };
-    setTimeout(()=>{actualizar();$("rcrd-cierre")?.addEventListener("input",actualizar);document.querySelectorAll(".rcrd-chk,#rcrd-todos,#rcrd-incluir-sin").forEach(c=>c.addEventListener("change",()=>setTimeout(actualizar,0)));},40);
+    setTimeout(()=>{actualizar();$("rcrd-cierre")?.addEventListener("input",actualizar);document.querySelectorAll(".rcrd-chk,#rcrd-todos,#rcrd-g-pend,#rcrd-g-sin").forEach(c=>c.addEventListener("change",()=>setTimeout(actualizar,0)));},40);
 };
 
 // "viernes 30 de octubre a las 12:00 hrs" a partir de un datetime-local
@@ -11955,8 +11971,11 @@ window.cfEnviarRecordatorioSeleccion=async(evNom)=>{
     let horasRestantes=6;
     if(ord?.vence_at){const diff=(new Date(ord.vence_at)-new Date())/3600000;horasRestantes=Math.max(1,Math.round(diff));}
     try{
-      const r=await sendEmail(post.email,cierreTxt?`🔥 La venta Close Friends se cierra ${cierreTxt} — ${evNom}`:`⏰ Últimas horas para confirmar tu lugar — ${evNom}`,
-        glMail.recordatorio({nombre:post.nombre,evento:evNom,link,horasRestantes,cierreTxt,sinOrden:!ord}));
+      const asunto=ord
+        ?(cierreTxt?`Dejaste tu compra a medio camino: la venta cierra ${cierreTxt} — ${evNom}`:`Dejaste tu compra a medio camino — ${evNom}`)
+        :(cierreTxt?`Tu entrada Close Friends te espera: la venta cierra ${cierreTxt} — ${evNom}`:`Tu entrada Close Friends te está esperando — ${evNom}`);
+      const r=await sendEmail(post.email,asunto,
+        glMail.recordatorio({nombre:post.nombre,evento:evNom,link,horasRestantes,cierreTxt,sinOrden:!ord,validez:window._cfRcrdValidez||""}));
       if(r)ok++;else err++;
     }catch(e){err++;console.error("Recordatorio error",post.email,e);}
     await new Promise(r=>setTimeout(r,300));
