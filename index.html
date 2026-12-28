@@ -3186,6 +3186,30 @@ function dashCuentaRegresiva(ev){
   };
   pinta();window._dashCdT=setInterval(pinta,1000);
 }
+// ── Venta total del evento en el dashboard: Tickets, Close Friends y Mesas ──
+function dashVentasHtml(ev){
+  let d;try{d=cierreEventoDatos(ev);}catch(e){return "";}
+  const cfConf=d.cfTotal, cfPorConf=(d.cfSinConc||[]).reduce((a,o)=>a+(o.monto_total||0),0);
+  const cfTk=d.cfTickets+(d.cfSinConc||[]).reduce((a,o)=>a+(o.cantidad||1),0);
+  const cf=cfConf+cfPorConf;
+  const mesas=d.mesasPrecio+d.pulsTotal, mesasCob=d.mesasCobrado+d.pulsTotal, mesasPorCob=Math.max(mesas-mesasCob,0);
+  const tickets=null; // las entradas generales se venden en la ticketera externa: todavía no llegan a Guestly
+  const total=cf+mesas+(tickets||0);
+  const fila=(nom,monto,detalle,color)=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 0;border-top:1px solid var(--line)">
+      <div><div style="font-weight:700;display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:3px;background:${color};display:inline-block"></span>${nom}</div><div style="font-size:12px;color:var(--ink-4);margin-top:2px">${detalle}</div></div>
+      <div style="font-size:18px;font-weight:800;white-space:nowrap">${monto===null?`<span style="color:var(--ink-4);font-weight:600;font-size:13px">Sin datos</span>`:fmtM(monto)}</div></div>`;
+  const pct=v=>total>0?Math.round(v/total*100):0;
+  return `<div class="card" style="margin-bottom:16px">
+    <div class="sec-header"><div class="sec-title">Venta total de entradas</div><button class="btn" style="font-size:11px;padding:4px 12px" onclick="abrirResumenEvento('${ev.id}')">Ver cierre completo</button></div>
+    <div style="font-size:34px;font-weight:800;line-height:1.1;margin:2px 0 4px">${fmtM(total)}</div>
+    <div style="font-size:12px;color:var(--ink-4);margin-bottom:10px">Close Friends pagadas + mesas vendidas${d.pulsTotal?" + pulseras extra":""}. Se actualiza con cada pago.</div>
+    ${total>0?`<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--bg-2,#f0f0f3);margin-bottom:6px">
+      <div style="width:${pct(cf)}%;background:#EC4899"></div><div style="width:${pct(mesas)}%;background:#2563eb"></div></div>`:""}
+    ${fila("Tickets",tickets,"Entradas de la ticketera. Aún no están conectadas a Guestly.","#9ca3af")}
+    ${fila("Close Friends",cf,`${cfTk} entrada${cfTk===1?"":"s"} · ${fmtM(cfConf)} confirmado${cfPorConf?` · ${fmtM(cfPorConf)} por conciliar`:""}`,"#EC4899")}
+    ${fila("Mesas",mesas,`${d.mesasV.length} mesa${d.mesasV.length===1?"":"s"}${d.pulsTotal?` · incluye ${fmtM(d.pulsTotal)} en pulseras extra`:""} · ${fmtM(mesasCob)} cobrado${mesasPorCob?` · ${fmtM(mesasPorCob)} por cobrar`:""}`,"#2563eb")}
+  </div>`;
+}
 VIEWS.dashboard=()=>{
   asegurarEventoOperativo();
   // Datos de Close Friends / Cumpleaños (lazy): cargarlos una vez para que el dashboard muestre los pendientes reales
@@ -3250,6 +3274,7 @@ VIEWS.dashboard=()=>{
       <div class="metric"><div class="metric-label">Comprobantes</div><div class="metric-val" style="color:${subidos.length?"var(--warn)":"var(--ink)"}" data-cnt="${subidos.length}">0</div><div class="metric-sub">${subidos.length?"por revisar":"al día ✓"}</div></div>
     </div>
     ${alerts.length?`<div style="margin-bottom:16px">${alerts.map(a=>`<div class="alert alert-${a.type}">${a.msg}</div>`).join("")}</div>`:""}
+    ${dashVentasHtml(ev)}
     <div class="card">
       <div class="sec-header"><div class="sec-title">Ingresos a la puerta</div><span class="dash-chlbl">check-ins por hora</span></div>
       ${dashChartHoras(entries)}
