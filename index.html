@@ -10028,7 +10028,7 @@ function mostrarRegistroCF(eventoId){
             <div class="ev-name">${ev.name||"Evento"}</div>
             <div class="ev-date">${evDate}${ev.venue?" · "+ev.venue:""}</div>
           </div>
-          <div class="cf-subtitle">${cfg.compra_directa?"Inscríbete y compra tu entrada a precio especial.":"Postula para acceder a precio especial."} Solo mujeres mayores de 18 años.</div>
+          <div class="cf-subtitle">${cfg.compra_directa?"Inscríbete y compra tu entrada a precio especial.":"Postula para acceder a precio especial."} ${{mujeres:"Solo mujeres mayores de 18 años.",hombres:"Solo hombres mayores de 18 años.",todos:"Solo mayores de 18 años."}[cfg.publico||"mujeres"]||"Solo mayores de 18 años."}</div>
           ${cfHorarioHtml(cfg,ev)}
           <div id="cf-form-err" class="cf-err" style="display:none"></div>
           <label>Nombre *</label>
@@ -10047,6 +10047,8 @@ function mostrarRegistroCF(eventoId){
             <select id="cf-dob-m" aria-label="Mes de nacimiento"><option value="">Mes</option>${["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"].map((m,i)=>`<option value="${String(i+1).padStart(2,"0")}">${m}</option>`).join("")}</select>
             <select id="cf-dob-y" aria-label="Año de nacimiento"><option value="">Año</option>${Array.from({length:71},(_,i)=>`<option value="${2020-i}">${2020-i}</option>`).join("")}</select>
           </div>
+          ${(cfg.publico||"mujeres")!=="todos"?`<label>Género *</label>
+          <select id="cf-genero" data-publico="${cfg.publico||"mujeres"}"><option value="">Selecciona</option><option value="f">Mujer</option><option value="m">Hombre</option></select>`:""}
           <label>Email (para recibir tu link) *</label>
           <input id="cf-email" type="email" placeholder="tu@email.com">
           <div class="cf-check">
@@ -10092,6 +10094,13 @@ async function enviarPostulacionCF(eventoId, productora_id){
   if(dob==="__invalida__") return show("Esa fecha no existe. Revisa el día y el mes.");
   const edad = (Date.now()-new Date(dob))/1000/3600/24/365.25;
   if(edad < 18) return show("Debes ser mayor de 18 años para participar.");
+  const gSel=document.getElementById("cf-genero");
+  if(gSel){
+    if(!gSel.value)return show("Selecciona tu género.");
+    const pub=gSel.dataset.publico;
+    if(pub==="mujeres"&&gSel.value!=="f")return show("Esta entrada es solo para mujeres.");
+    if(pub==="hombres"&&gSel.value!=="m")return show("Esta entrada es solo para hombres.");
+  }
   if(!email.includes("@")) return show("Email inválido.");
   if(!consent) return show("Debes aceptar el consentimiento de datos.");
 
@@ -12052,6 +12061,13 @@ VIEWS.cfConfig = async()=>{
         <div style="font-size:11px;color:var(--ink-4);margin-top:4px">Aparece como título en la pantalla de bienvenida. Si se deja vacío, se usa el nombre de la productora.</div>
       </div>
       <div style="margin:4px 0 14px">
+        <label class="form-label">¿Para quién es?</label>
+        <select class="form-input" id="cfg-publico">
+          ${[["mujeres","Solo mujeres"],["hombres","Solo hombres"],["todos","Todo público"]].map(([v,t])=>`<option value="${v}"${(cfg.publico||"mujeres")===v?" selected":""}>${t}</option>`).join("")}
+        </select>
+        <div style="font-size:11px;color:var(--ink-4);margin-top:4px">Siempre mayores de 18 años. Si es solo para mujeres o solo para hombres, el formulario pide el género y no deja postular a quien no corresponde.</div>
+      </div>
+      <div style="margin:4px 0 14px">
         <label class="form-label">Modo de compra</label>
         <select class="form-input" id="cfg-modo-compra">
           <option value="aprobacion"${cfg.compra_directa?"":" selected"}>Con aprobación: la productora revisa y aprueba a cada persona antes de que compre</option>
@@ -12151,6 +12167,7 @@ VIEWS.cfConfig = async()=>{
       cierre_venta:_cfecha?`${_cfecha}T${_chora||"23:59"}`:null,
       ticket_valido_hasta:_vh,
       compra_directa:document.getElementById("cfg-modo-compra")?.value==="directa",
+      publico:document.getElementById("cfg-publico")?.value||"mujeres",
       activo:document.getElementById("cfg-activo")?.checked||false,
       nombre_productora:document.getElementById("cfg-nombre-prod")?.value||"",
       banco:document.getElementById("cfg-banco")?.value||"Banco Santander",
