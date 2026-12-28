@@ -348,7 +348,7 @@ body.dark-mode .dash-rk1 .dash-pos{color:var(--accent)}
   var pub=!!location.search||/^\/validar\/?$/.test(location.pathname);
   var s=null;try{s=JSON.parse(localStorage.getItem("crew-session")||"null");}catch(e){}
   var at=s?(+s.at||0):0,ult=+localStorage.getItem("gl-ult-act")||0;
-  var viva=!!(s&&s.email&&Date.now()-at<12*3600e3&&ult&&Date.now()-ult<15*60e3);
+  var viva=!!(s&&s.email&&Date.now()-at<12*3600e3&&ult&&Date.now()-ult<60*60e3);
   if(!pub&&/^\/(index\.html)?$/.test(location.pathname)&&!viva)pub=true; // portada sin sesión = cartelera
   if(pub){h.classList.add("gl-publica");setTimeout(function(){h.classList.remove("gl-publica");},10000);return;}
   if(!viva)return;
@@ -1832,8 +1832,8 @@ async function loginConCuentas(cuentas,email,tok,esRestauracion,porClave){
 document.addEventListener("DOMContentLoaded",()=>{try{loginModo(_liModo);}catch(e){}});
 try{if(document.readyState!=="loading")setTimeout(()=>{try{loginModo(_liModo);}catch(e){}},0);}catch(e){}
 
-// Seguridad de la sesión: dura como máximo una jornada y se cierra tras 15 min sin uso (también con la app cerrada)
-const SES_MAX_H=12, SES_INACT_MIN=15;
+// Seguridad de la sesión: dura como máximo una jornada y se cierra tras 1 hora sin uso (también con la app cerrada)
+const SES_MAX_H=12, SES_INACT_MIN=60;
 // Restaurar sesión guardada al cargar la página (auto-login silencioso)
 async function restaurarSesion(){
   try{
@@ -1863,7 +1863,7 @@ async function restaurarSesion(){
   finally{document.documentElement.classList.remove("gl-restaurando");}
 }
 
-// ── Auto-logout por inactividad (15 min) ──
+// ── Auto-logout por inactividad (1 hora) ──
 let _inactTimer=null;
 // Mientras se usa la app, la sesión se renueva (en el navegador y en el servidor), así una pestaña nueva entra directo
 let _renovadaSrv=Date.now();
@@ -1875,7 +1875,7 @@ function renovarSesion(){
   }catch(e){}
 }
 function iniciarInactividad(){
-  const MINS=15;
+  const MINS=60;
   let _ultGuardado=0;
   const resetTimer=()=>{
     const n=Date.now();if(n-_ultGuardado>20000){_ultGuardado=n;try{localStorage.setItem("gl-ult-act",String(n));}catch(e){}renovarSesion();}
