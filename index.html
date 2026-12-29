@@ -9874,11 +9874,28 @@ function cfValidezTxt(cfg,ev){
 }
 
 // Aviso destacado del horario tope de la entrada Close Friends (para que quede claro antes de postular y de pagar)
-function cfHorarioHtml(cfg,ev,conCheck=false){
+// Valor de la entrada Close Friends para mostrar: precio fijo si se conoce, si no según los tipos habilitados. Sin precio = CORTESÍA
+function cfValorTxt(cfg,precioFijo){
+  const n=v=>{const x=parseInt(v);return x>0?x:0;}, f=x=>"$"+x.toLocaleString("es-CL");
+  if(precioFijo!=null)return n(precioFijo)?f(n(precioFijo)):"CORTESÍA";
+  const pr=cfg?.precios_entrada||{}, tipos=cfg?.tipos_entrada||[];
+  const vals=tipos.length?tipos.map(t=>n(pr[t])):[n(cfg?.precio)];
+  const pos=[...new Set(vals.filter(x=>x>0))].sort((a,b)=>a-b);
+  if(!pos.length)return "CORTESÍA";
+  if(pos.length===1&&vals.every(x=>x>0))return f(pos[0]);
+  return (vals.some(x=>!x)?"Cortesía o desde ":"Desde ")+f(pos[0]);
+}
+function cfHorarioHtml(cfg,ev,conCheck=false,precioFijo=null){
   const h=cfg?.ticket_valido_hasta?String(cfg.ticket_valido_hasta).slice(0,5):"";
-  if(!h)return "";
   const ap=ev?.start_time?String(ev.start_time).slice(0,5):"";
+  const valor=cfValorTxt(cfg,precioFijo);
+  const valorHtml=`<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;${h?"border-bottom:1px solid rgba(245,158,11,.35);padding-bottom:10px;margin-bottom:10px":""}">
+      <div style="font-size:11px;font-weight:700;color:#FCD34D;letter-spacing:.5px;text-transform:uppercase">Valor de tu entrada</div>
+      <div style="font-size:20px;color:#fff;font-weight:800;letter-spacing:${valor==="CORTESÍA"?"1px":"0"}">${valor}</div>
+    </div>`;
+  if(!h)return `<div style="background:#1f1a0b;border:1px solid #F59E0B;border-radius:10px;padding:12px 14px;margin:12px 0;text-align:left">${valorHtml}</div>`;
   return `<div style="background:#1f1a0b;border:1px solid #F59E0B;border-radius:10px;padding:12px 14px;margin:12px 0;text-align:left">
+    ${valorHtml}
     <div style="font-size:11px;font-weight:700;color:#FCD34D;letter-spacing:.5px;text-transform:uppercase;margin-bottom:4px">Horario de tu entrada</div>
     <div style="font-size:15px;color:#fff;font-weight:700;line-height:1.35">Válida ${ap?`desde las ${ap} `:""}hasta las ${h} horas</div>
     <div style="font-size:12px;color:#FDE68A;margin-top:4px;line-height:1.45">Debes ingresar al evento antes de las ${h} horas. Después de esa hora esta entrada no es válida.</div>
@@ -10300,7 +10317,7 @@ function mostrarCompraCF(token){
             <div class="monto" id="cf-total">$${precio.toLocaleString("es-CL")}</div>
             <div class="label" id="cf-total-label">Total a transferir</div>
           </div>
-          ${cfHorarioHtml(cfg,ev,true)}
+          ${cfHorarioHtml(cfg,ev,true,precio)}
           <div id="cf-compra-err" class="cf-err" style="display:none"></div>
           <button class="cf-btn" onclick="confirmarOrdenCF('${token}','${post.id}','${post.evento_id}','${post.productora_id}',${precio},${tope},'${tipoAsignado}')">Confirmar y ver datos de pago</button>
         </div>`;
