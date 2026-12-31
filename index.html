@@ -10131,6 +10131,45 @@ async function enviarPostulacionCF(eventoId, productora_id){
       sbGet("cf_config",`evento_id=eq.${eventoId}`).catch(()=>[])
     ]);
     const cfgP=cfgArrP?.[0]||null, directa=!!cfgP?.compra_directa;
+    const hoyB0=new Date().toLocaleDateString("en-CA");
+    if(bloqueados.find(b=>(!b.vence||b.vence>=hoyB0)&&rutClave(b.rut)===rutClave(rut))) return fail("No es posible procesar tu postulación en este momento.");
+    // Mismo RUT que ya se inscribió y no compró: puede volver a inscribirse (se actualizan sus datos en la misma inscripción, sin duplicar)
+    const prevRut=existing.find(p=>normRUT(p.rut)===rut);
+    if(prevRut&&prevRut.estado!=="rechazado"){
+      const otros=existing.filter(p=>p.id!==prevRut.id);
+      if(otros.find(p=>normIG(p.instagram)===ig)) return fail("Ya existe una postulación con este Instagram para este evento.");
+      if(otros.find(p=>(p.email||"").toLowerCase()===email.toLowerCase())) return fail("Ya existe una postulación con este email.");
+      const ords=(await sbGet("cf_ordenes",`postulante_id=eq.${prevRut.id}`).catch(()=>[]))||[];
+      const compro=ords.some(o=>["pagado","conciliado","confirmado"].includes(o.estado)||(o.estado==="pendiente"&&o.comprobante_url));
+      if(compro){
+        const em=String(prevRut.email||"");const at=em.indexOf("@");const oculto=at>1?em[0]+"•••"+em.slice(at-1):em;
+        return fail(`Ya compraste tu entrada para este evento. Revisa tu correo ${oculto}.`);
+      }
+      const cambios={nombre,apellido,instagram:ig,whatsapp:wa,fecha_nacimiento:dob,email};
+      const yaAprobado=prevRut.estado==="aprobado"&&prevRut.buy_token;
+      let token=prevRut.buy_token;
+      if(directa&&!yaAprobado){
+        token=cfToken();
+        Object.assign(cambios,{estado:"aprobado",buy_token:token,aprobado_por:"compra_directa",motivo_rechazo:null},(cfgP.tipos_entrada||[])[0]?{tipo_entrada:(cfgP.tipos_entrada||[])[0]}:{});
+      }
+      await sbPatch("cf_postulantes",`id=eq.${prevRut.id}`,cambios);
+      if(directa||yaAprobado){
+        try{
+          const evA=await sbGet("eventos",`id=eq.${eventoId}`);const evD=evA?.[0]||{};
+          await sendEmail(email,`Tu link para comprar tu entrada${evD.name?" — "+evD.name:""}`,glMail.aprobado({nombre,mensaje:cfgP?.msg_aprobacion,tipo:cambios.tipo_entrada||prevRut.tipo_entrada||"",link:`${CF_APP_URL}?cf_buy=${token}`,horas:cfgP?.horas_vencimiento||24,cierre:cfgP?.cierre_venta,validez:cfValidezTxt(cfgP,evD)}));
+        }catch(e){console.warn("reinscripción:",e);}
+        location.href=`?cf_buy=${token}`;
+        return;
+      }
+      // Con aprobación y aún pendiente: se actualizan sus datos y sigue en revisión
+      const cont0=document.getElementById("cf-screen")||document.querySelector(".cf-box");
+      if(cont0) cont0.innerHTML=`<div style="text-align:center;padding:60px 20px;max-width:380px;margin:0 auto">
+        <div style="margin-bottom:40px;opacity:.55">${glLogo("neg",14,"margin:0 auto")}</div>
+        <div style="font-size:32px;font-weight:800;color:#fff;margin-bottom:12px">Listo.</div>
+        <div style="font-size:14px;color:#666;line-height:1.7">Actualizamos tu postulación.<br>Te avisaremos por correo cuando sea revisada.</div>
+      </div>`;
+      return;
+    }
     // Compra directa: si ya se había inscrito (cerró la página o perdió el link), se le devuelve a su compra en vez de dar error
     if(directa){
       const previa=existing.find(p=>p.estado==="aprobado"&&p.buy_token&&(normRUT(p.rut)===rut||(p.email||"").toLowerCase()===email.toLowerCase()||normIG(p.instagram)===ig));
